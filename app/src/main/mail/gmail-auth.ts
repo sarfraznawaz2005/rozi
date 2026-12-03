@@ -79,6 +79,15 @@ function googleCode(err: unknown): string {
 	return /invalid_grant/.test(m) ? "invalid_grant" : /invalid_client/.test(m) ? "invalid_client" : /unauthorized_client/.test(m) ? "unauthorized_client" : "";
 }
 
+/** Google's answer when the Gmail API is not turned on in the owner's project (seen 2026-12-04). */
+const apiOff = (err: unknown) => {
+	const e = err as { response?: { data?: unknown }; message?: unknown };
+	const text = `${typeof e?.message === "string" ? e.message : ""} ${JSON.stringify(e?.response?.data ?? "")}`;
+	return /SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/.test(text);
+};
+export const API_OFF =
+	"The Gmail API is off in your Google Cloud project. Open console.cloud.google.com/apis/library/gmail.googleapis.com, check that the project at the top is the right one, click Enable, wait 3 minutes, then try again.";
+
 export function createGmailLink(deps: GmailDeps) {
 	const now = () => deps.now?.() ?? new Date();
 	let cancelPending: (() => void) | null = null;
@@ -121,7 +130,10 @@ export function createGmailLink(deps: GmailDeps) {
 	/** The linked address, read with the given client. `users.getProfile` works with gmail.readonly. */
 	async function profile(c: OAuth2Client): Promise<string> {
 		const g = gmailApi({ version: "v1", auth: c, ...(deps.gmailRootUrl ? { rootUrl: deps.gmailRootUrl } : {}) });
-		const r = await g.users.getProfile({ userId: "me" }, { timeout: CALL_TIMEOUT_MS, retry: false });
+		const r = await g.users.getProfile({ userId: "me" }, { timeout: CALL_TIMEOUT_MS, retry: false }).catch((err: unknown) => {
+			if (apiOff(err)) throw new GmailError(API_OFF);
+			throw err;
+		});
 		const email = r.data.emailAddress;
 		if (!email) throw new GmailError("Gmail did not say which account is linked.");
 		return email;
@@ -243,7 +255,12 @@ export function createGmailLink(deps: GmailDeps) {
 					throw new GmailError(`You did not allow: ${missing.map((s) => SCOPE_NAMES[s]).join(", ")}. Click Link Gmail again and tick both boxes.`);
 				}
 				c.setCredentials(tokens);
-				const email = await profile(c);
+				const refresh = tokens.refresh_token;
+				const email = await profile(c).catch(async (err: unknown) => {
+					// The link is not saved, so the token Google just gave is of no use: end it.
+					await c.revokeToken(refresh).catch(() => undefined);
+					throw err;
+				});
 				deps.settings.set(K.refreshToken, b64.to(await deps.keystore.seal(tokens.refresh_token)));
 				deps.settings.set(K.account, email);
 				deps.settings.set(K.linkedAt, now().toISOString());
@@ -294,6 +311,8 @@ export function createGmailLink(deps: GmailDeps) {
 					problem = "Google ended Rozi's access to Gmail (the sign-in was removed or ran out). Click Link Gmail to sign in again.";
 				} else if (gc === "invalid_client" || gc === "unauthorized_client") {
 					problem = "Google did not accept the client ID or secret. Check them in Google Cloud (Clients) and save them again.";
+				} else if (err instanceof GmailError) {
+					problem = err.message;
 				} else {
 					problem = `Gmail could not be reached${gc ? ` (${gc})` : ""}. Check the internet connection and try again.`;
 				}

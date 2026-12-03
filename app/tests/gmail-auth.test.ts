@@ -32,6 +32,7 @@ interface Fake {
 	revoked: string[];
 	scope: string;
 	calls: string[];
+	apiOff?: boolean;
 }
 let fake: Fake;
 
@@ -65,6 +66,8 @@ beforeEach(async () => {
 			}
 			if (u.pathname === "/gmail/v1/users/me/profile") {
 				if (!/^Bearer access-[12]$/.test(req.headers.authorization ?? "")) return json(401, { error: { code: 401 } });
+				if (f.apiOff)
+					return json(403, { error: { code: 403, message: "Gmail API has not been used in project 1 before or it is disabled.", status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } });
 				return json(200, { emailAddress: "owner.business@example.com", messagesTotal: 1 });
 			}
 			json(404, {});
@@ -173,6 +176,23 @@ describe("Gmail sign-in (TASK-038)", () => {
 		expect(s).toMatchObject({ linked: false, clientSet: true });
 		expect(fake.revoked).toEqual([token]);
 		expect(settings.m.has(K.refreshToken)).toBe(false);
+	});
+
+	it("says in plain words when the Gmail API is off, and ends the unused token", async () => {
+		fake.apiOff = true;
+		const { link, settings } = makeLink();
+		await link.saveClient({ clientId: CLIENT_ID, clientSecret: SECRET });
+		await expect(link.signIn()).rejects.toThrow(/The Gmail API is off in your Google Cloud project/);
+		expect(link.status()).toMatchObject({ linked: false });
+		expect(fake.revoked).toEqual([fake.refresh]);
+		expect(settings.m.has(K.refreshToken)).toBe(false);
+		fake.apiOff = false;
+		fake.revoked = [];
+		await link.signIn();
+		fake.apiOff = true;
+		const c = await link.check();
+		expect(c.error).toMatch(/The Gmail API is off/);
+		expect(link.status().linked).toBe(true);
 	});
 
 	it("checks the client: Desktop file only, a real client ID form; a new client ends the old link", async () => {
