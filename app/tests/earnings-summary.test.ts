@@ -6,7 +6,7 @@ import { runMigrations } from "../src/main/db/migrate";
 import { MIGRATIONS } from "../src/main/db/migrations";
 import { readLedger, readWayTokens } from "../src/main/earnings/ledger";
 import { createEarnings, type NewEarning } from "../src/main/earnings/store";
-import { csvCell, exportCsv, netOf, SERVICE_WAY, summarize, taxYear } from "../src/shared/earnings/summary";
+import { csvCell, exportCsv, netOf, pkDay, SERVICE_WAY, summarize, taxYear } from "../src/shared/earnings/summary";
 import { SERVICES } from "../src/shared/ipc/orders";
 import { SEED_WAYS } from "../src/shared/ways/seed";
 import { tempDir } from "./helpers";
@@ -82,7 +82,8 @@ describe("earnings totals (TASK-162)", () => {
 		for (let i = 0; i < 501; i++) add({ sourceKind: "gumroad_api", platform: "gumroad", wayId: "gumroad", kind: "sale", amountMinor: 100 });
 		expect(summarize(readLedger(d, all), [], all).currencies[0]!.netMinor).toBe(50_100);
 		add({ kind: "payment", amountMinor: 700, occurredOn: null });
-		const today = new Date().toISOString().slice(0, 10);
+		// Rozi records Pakistan days (UTC+5): between 00:00 and 05:00 in Lahore the UTC date is still yesterday.
+		const today = pkDay(new Date().toISOString());
 		const noDate = readLedger(d, all).find((l) => l.amountMinor === 700)!;
 		expect(noDate).toMatchObject({ day: today, dayFrom: "recorded" });
 		expect(readLedger(d, { from: "2026-03-01", to: "2026-03-01" })).toHaveLength(501);

@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { gmail as gmailApi } from "@googleapis/gmail";
+import { gmail as gmailApi, type gmail_v1 } from "@googleapis/gmail";
 import { CodeChallengeMethod, OAuth2Client, type OAuth2ClientOptions } from "google-auth-library";
 import type { GmailStatus } from "@shared/ipc/mail";
 import type { Keystore } from "../security/keystore";
@@ -137,6 +137,50 @@ export function createGmailLink(deps: GmailDeps) {
 		const email = r.data.emailAddress;
 		if (!email) throw new GmailError("Gmail did not say which account is linked.");
 		return email;
+	}
+
+	/**
+	 * Runs `fn` with a Gmail client made from the saved refresh token only. Google may send a new refresh token; the
+	 * newest is kept. Errors become plain GmailErrors and set `problem`: an ended access (invalid_grant) or a token
+	 * Windows cannot open unlinks; the Gmail API being off is named. A call that works clears `problem`.
+	 */
+	async function withGmail<T>(fn: (g: gmail_v1.Gmail, c: OAuth2Client) => Promise<T>): Promise<T> {
+		let token: string;
+		try {
+			token = await secret(K.refreshToken);
+		} catch (err) {
+			forgetToken();
+			problem = (err as Error).message;
+			throw new GmailError(problem);
+		}
+		if (!token) throw new GmailError("Gmail is not linked.");
+		const c = await client();
+		c.setCredentials({ refresh_token: token });
+		c.on("tokens", (t) => {
+			if (t.refresh_token && t.refresh_token !== token) void deps.keystore.seal(t.refresh_token).then((x) => deps.settings.set(K.refreshToken, b64.to(x)));
+		});
+		const g = gmailApi({ version: "v1", auth: c, ...(deps.gmailRootUrl ? { rootUrl: deps.gmailRootUrl } : {}) });
+		try {
+			const r = await fn(g, c);
+			deps.settings.set(K.lastOkAt, now().toISOString());
+			problem = null;
+			return r;
+		} catch (err) {
+			const gc = googleCode(err);
+			if (gc === "invalid_grant") {
+				forgetToken();
+				problem = "Google ended Rozi's access to Gmail (the sign-in was removed or ran out). Click Link Gmail to sign in again.";
+			} else if (gc === "invalid_client" || gc === "unauthorized_client") {
+				problem = "Google did not accept the client ID or secret. Check them in Google Cloud (Clients) and save them again.";
+			} else if (err instanceof GmailError) {
+				problem = err.message;
+			} else if (apiOff(err)) {
+				problem = API_OFF;
+			} else {
+				problem = `Gmail could not be reached${gc ? ` (${gc})` : ""}. Check the internet connection and try again.`;
+			}
+			throw new GmailError(problem);
+		}
 	}
 
 	return {
@@ -282,43 +326,17 @@ export function createGmailLink(deps: GmailDeps) {
 		 * that the link survives a restart. When Google ended the access (invalid_grant), the token is removed.
 		 */
 		async check(): Promise<{ ok: boolean; account: string | null; error: string | null }> {
-			let token: string;
 			try {
-				token = await secret(K.refreshToken);
-			} catch (err) {
-				// A sealed token that Windows cannot open again is of no use: show Link Gmail.
-				forgetToken();
-				problem = (err as Error).message;
-				return { ok: false, account: null, error: problem };
-			}
-			if (!token) return { ok: false, account: null, error: "Gmail is not linked." };
-			const c = await client();
-			c.setCredentials({ refresh_token: token });
-			// Google may send a new refresh token; keep the newest one.
-			c.on("tokens", (t) => {
-				if (t.refresh_token && t.refresh_token !== token) void deps.keystore.seal(t.refresh_token).then((s) => deps.settings.set(K.refreshToken, b64.to(s)));
-			});
-			try {
-				const email = await profile(c);
+				const email = await withGmail((_g, c) => profile(c));
 				deps.settings.set(K.account, email);
-				deps.settings.set(K.lastOkAt, now().toISOString());
-				problem = null;
 				return { ok: true, account: email, error: null };
 			} catch (err) {
-				const gc = googleCode(err);
-				if (gc === "invalid_grant") {
-					forgetToken();
-					problem = "Google ended Rozi's access to Gmail (the sign-in was removed or ran out). Click Link Gmail to sign in again.";
-				} else if (gc === "invalid_client" || gc === "unauthorized_client") {
-					problem = "Google did not accept the client ID or secret. Check them in Google Cloud (Clients) and save them again.";
-				} else if (err instanceof GmailError) {
-					problem = err.message;
-				} else {
-					problem = `Gmail could not be reached${gc ? ` (${gc})` : ""}. Check the internet connection and try again.`;
-				}
-				return { ok: false, account: null, error: problem };
+				return { ok: false, account: null, error: (err as Error).message };
 			}
 		},
+
+		/** The one way other mail code reaches Gmail (the reader, TASK-153). Same token rules as `check`. */
+		withGmail,
 
 		/** Ends the link: asks Google to revoke the token (best effort), then removes it from Rozi. The client stays. */
 		async unlink(): Promise<GmailStatus> {

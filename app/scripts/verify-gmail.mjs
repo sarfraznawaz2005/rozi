@@ -66,6 +66,18 @@ const fake = createServer((req, res) => {
       g.revoked.push(form.get('token') ?? u.searchParams.get('token'));
       return json(200, {});
     }
+    if (u.pathname === '/gmail/v1/users/me/messages' || u.pathname.startsWith('/gmail/v1/users/me/messages/')) {
+      const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (!g.accessIssued.includes(tok)) return json(401, { error: { code: 401 } });
+      if (u.pathname === '/gmail/v1/users/me/messages') {
+        g.listQuery = `${u.searchParams.getAll('labelIds').join(',')} ${u.searchParams.get('q')}`;
+        return json(200, { messages: MAILS.map((m) => ({ id: m.id, threadId: m.threadId })) });
+      }
+      const id = u.pathname.split('/').pop();
+      if (id === 'attachments' || u.pathname.includes('/attachments/')) g.attachmentReads = (g.attachmentReads ?? 0) + 1;
+      g.gets = (g.gets ?? 0) + 1;
+      return json(200, MAILS.find((m) => m.id === id) ?? {});
+    }
     if (u.pathname === '/gmail/v1/users/me/profile') {
       const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
       if (!g.accessIssued.includes(tok)) return json(401, { error: { code: 401 } });
@@ -76,8 +88,18 @@ const fake = createServer((req, res) => {
 });
 const base = `http://127.0.0.1:${await listenSafe(fake)}`;
 
+// Made-up sample mail (TASK-153): one good, one fake bank mail that fails Google's checks, one auto-reply.
+const enc = (t) => Buffer.from(t).toString('base64url');
+const GOOD_AR = 'mx.google.com; dkim=pass header.i=@shop.example; spf=pass smtp.mailfrom=buyer@shop.example; dmarc=pass header.from=shop.example';
+const mail = (id, headers, text) => ({ id, threadId: `t-${id}`, internalDate: String(Date.now() - 60_000), payload: { mimeType: 'multipart/alternative', headers: headers.map(([name, value]) => ({ name, value })), parts: [{ mimeType: 'text/plain', headers: [{ name: 'Content-Type', value: 'text/plain; charset=UTF-8' }], body: { data: enc(text) } }, { mimeType: 'application/pdf', filename: 'x.pdf', body: { attachmentId: 'a1', size: 10 } }] } });
+const MAILS = [
+  mail('good1', [['Authentication-Results', GOOD_AR], ['From', 'Ayesha <buyer@shop.example>'], ['Subject', 'CV service question'], ['Message-ID', '<g1@shop.example>']], 'Hello, is the CV service open this week? ZZQGOODBODY'),
+  mail('bad1', [['Authentication-Results', 'mx.google.com; dkim=fail; spf=fail smtp.mailfrom=bank.example; dmarc=fail header.from=bank.example'], ['From', 'Bank <alerts@bank.example>'], ['Subject', 'Verify your account'], ['Message-ID', '<b1@bank.example>']], 'Send your PIN now ZZQBADBODY'),
+  mail('auto1', [['Authentication-Results', GOOD_AR], ['From', 'buyer@shop.example'], ['Subject', 'Out of office'], ['Auto-Submitted', 'auto-replied']], 'I am away ZZQAUTOBODY'),
+];
+
 async function launch() {
-  const child = spawn(electron, ['.', `--remote-debugging-port=${PORT}`], { cwd: join(import.meta.dirname, '..'), env: { ...process.env, ROZI_USER_DATA: userData, ROZI_TEST_HOOKS: '1', ROZI_TEST_TOASTS: 'fake' }, stdio: 'ignore' });
+  const child = spawn(electron, ['.', `--remote-debugging-port=${PORT}`], { cwd: join(import.meta.dirname, '..'), env: { ...process.env, ROZI_USER_DATA: userData, ROZI_TEST_HOOKS: '1', ROZI_TEST_TOASTS: 'fake', ROZI_TEST_NO_MAIL_TIMER: '1' }, stdio: 'ignore' });
   let browser;
   let win;
   for (let i = 0; i < 40 && !browser; i++) {
@@ -112,7 +134,7 @@ function plainSecretsIn(dir) {
       if (st.isDirectory()) walk(p);
       else if (st.size < 200 * 1024 * 1024) {
         const buf = readFileSync(p);
-        for (const t of [SECRET, 'refresh-ZZQ', 'access-ZZQ', 'good-code']) if (buf.includes(Buffer.from(t)) || buf.includes(Buffer.from(t, 'utf16le'))) hits.push(`${p.slice(userData.length)}: ${t}`);
+        for (const t of [SECRET, 'refresh-ZZQ', 'access-ZZQ', 'good-code', 'ZZQBADBODY', 'ZZQAUTOBODY']) if (buf.includes(Buffer.from(t)) || buf.includes(Buffer.from(t, 'utf16le'))) hits.push(`${p.slice(userData.length)}: ${t}`);
       }
     }
   };
@@ -177,9 +199,37 @@ try {
   await w.getByTestId('gmail-msg').waitFor();
   const msg2 = await w.getByTestId('gmail-msg').innerText();
   checks.survivesRestart = linkedAtStart && msg2 === 'The link works.' && g.grants.refresh === before + 1 && g.grants.code === 1;
+  // The reader: Check now reads the 3 sample mails; 1 is shown, 2 are filtered with the reason; a second check adds nothing.
+  await w.getByTestId('inbox-check-now').click();
+  await w.getByTestId('inbox-item').first().waitFor({ timeout: 20_000 });
+  const items = await w.getByTestId('inbox-item').count();
+  await w.getByTestId('inbox-item').first().click();
+  const body = await w.getByTestId('inbox-text').innerText();
+  const lastRun = await w.getByTestId('inbox-last-run').innerText();
+  await w.getByTestId('inbox-filtered-toggle').click();
+  const filteredText = await w.getByTestId('inbox-filtered').allInnerTexts();
+  const gets1 = g.gets;
+  await w.getByTestId('inbox-check-now').click();
+  await w.getByText(/0 new, 0 filtered/).waitFor({ timeout: 20_000 });
+  checks.readerShowsGoodFiltersBad =
+    items === 1 &&
+    body.includes('ZZQGOODBODY') &&
+    /1 new, 2 filtered/.test(lastRun) &&
+    filteredText.length === 2 &&
+    filteredText.some((t) => /DMARC failed/.test(t) && /alerts@bank\.example/.test(t) && !t.includes('ZZQBADBODY')) &&
+    filteredText.some((t) => /automatic or list mail/.test(t) && !t.includes('ZZQAUTOBODY')) &&
+    g.listQuery === 'INBOX newer_than:14d' &&
+    !g.attachmentReads &&
+    g.gets === gets1 &&
+    gets1 === 3;
+  notes.push(`reader: ${items} shown, last run "${lastRun}", filtered ${JSON.stringify(filteredText)}, list "${g.listQuery}", gets ${g.gets}`);
   notes.push(`after restart: linked=${linkedAtStart}, check "${msg2}", refresh grants ${g.grants.refresh}, code grants ${g.grants.code}`);
   await app.close();
   app = null;
+
+  const hits2 = plainSecretsIn(userData);
+  checks.noFilteredBodyOrTokenOnDiskAfterReading = hits2.length === 0;
+  if (hits2.length) notes.push(`after reading: ${hits2.join('; ')}`);
 
   // ---------- Start 3: Google ends the access; then link again and unlink ----------
   g.revoked.push(g.refresh);
@@ -215,4 +265,4 @@ const passed = Object.values(checks).filter(Boolean).length;
 for (const [k, v] of Object.entries(checks)) console.log(`${v ? 'PASS' : 'FAIL'} ${k}`);
 for (const n of notes) console.log(`note: ${n}`);
 console.log(`${passed}/${total} checks passed`);
-process.exit(passed === total && total === 8 ? 0 : 1);
+process.exit(passed === total && total === 10 ? 0 : 1);

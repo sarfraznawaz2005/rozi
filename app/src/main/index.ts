@@ -32,7 +32,7 @@ import { registerBuildsIpc } from './builds';
 import { registerEarningsIpc } from './earnings';
 import { registerProjectsIpc } from './projects';
 import { registerSellIpc } from './sell';
-import { registerMailIpc } from './mail/inbox';
+import { registerMailIpc, startMailReader, stopMailReader } from './mail/inbox';
 
 /** Epic 5B: rule recheck alerts open the Earning Ways page at the way. */
 const wayAlert = (title: string, body: string, focus: string) => void notifications().notify('humanAction', title, body, { route: '/ways', focus });
@@ -146,6 +146,7 @@ if (!app.requestSingleInstanceLock()) {
     // TASK-101: runs cut off by a power cut, a crash or a forced close ask before they go on. Told once now.
     tellCutOffRuns(interrupted);
     startScheduler();
+    startMailReader();
     // Login start passes --hidden: Rozi stays in the tray with no window. A restored database is always shown.
     if (!startedHidden() || boot.recovered) showWindow();
     if (boot.recovered) {
@@ -170,6 +171,7 @@ if (!app.requestSingleInstanceLock()) {
     // Workers end with the app. Their runs stay "running" and are marked interrupted at the next start.
     shutdownAgents();
     stopScheduler();
+    stopMailReader();
     closeDatabase();
   });
 

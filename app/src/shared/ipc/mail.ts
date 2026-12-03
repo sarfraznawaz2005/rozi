@@ -32,8 +32,26 @@ export const GmailStatus = z.object({
 export type GmailStatus = z.infer<typeof GmailStatus>;
 const GmailResult = z.object({ status: GmailStatus, error: z.string().nullable() });
 
+/** A filtered mail (TASK-153): who, when, the subject and why. Rozi keeps no body for it. */
+export const FilteredMail = z.object({
+	id: z.string(),
+	from: z.string(),
+	subject: z.string(),
+	receivedAt: z.string(),
+	reason: z.string(),
+	/** Google's SPF, DKIM and DMARC results, as read from the top Authentication-Results header. */
+	checks: z.string(),
+});
+export type FilteredMail = z.infer<typeof FilteredMail>;
+export const MailRun = z.object({ at: z.string(), added: z.number(), filtered: z.number(), error: z.string().nullable() });
+export type MailRun = z.infer<typeof MailRun>;
+export const MailList = z.object({ linked: z.boolean(), messages: z.array(MailView), filtered: z.array(FilteredMail), lastRun: MailRun.nullable(), running: z.boolean() });
+export type MailList = z.infer<typeof MailList>;
+
 export const mailChannels = {
-	list: defineChannel("mail:list", NoInput, z.object({ linked: z.boolean(), messages: z.array(MailView) })),
+	list: defineChannel("mail:list", NoInput, MailList),
+	/** Reads new mail now (the reader also runs every 5 minutes while Rozi is open). */
+	checkNow: defineChannel("mail:check-now", NoInput, MailList),
 	gmailStatus: defineChannel("mail:gmail:status", NoInput, GmailStatus),
 	/** Typed client ID and secret. The secret is sealed in main and never sent back. */
 	gmailSaveClient: defineChannel("mail:gmail:save-client", z.object({ clientId: z.string().max(200), clientSecret: z.string().max(200) }), GmailResult),

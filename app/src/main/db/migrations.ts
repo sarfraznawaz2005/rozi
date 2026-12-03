@@ -1103,6 +1103,37 @@ BEGIN
 END;
 `,
   },
+  {
+    version: 33,
+    name: 'mail_messages',
+    sql: `
+-- The mail reader (TASK-153). One row per Gmail message in the inbox that Rozi read. Gmail stays the source: Rozi
+-- never changes or deletes mail there. A filtered row keeps no body (text '' and html NULL), only who, when, the
+-- subject and why. Later tasks (the Support agent, the send gate) must use only rows with status 'ok'.
+CREATE TABLE mail_messages (
+	id            TEXT PRIMARY KEY,
+	thread_id     TEXT NOT NULL,
+	message_id    TEXT,
+	from_addr     TEXT NOT NULL,
+	from_name     TEXT,
+	reply_to      TEXT,
+	subject       TEXT NOT NULL,
+	received_at   TEXT NOT NULL,
+	text          TEXT NOT NULL,
+	html          TEXT,
+	status        TEXT NOT NULL CHECK (status IN ('ok', 'filtered')),
+	filter_reason TEXT,
+	auto_reply    INTEGER NOT NULL CHECK (auto_reply IN (0, 1)),
+	spf           TEXT,
+	dkim          TEXT,
+	dmarc         TEXT,
+	fetched_at    TEXT NOT NULL,
+	CHECK ((status = 'ok') = (filter_reason IS NULL)),
+	CHECK (status = 'ok' OR (text = '' AND html IS NULL))
+);
+CREATE INDEX mail_messages_at ON mail_messages(status, received_at);
+`,
+  },
 ];
 
-export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends'] as const;
+export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends', 'mail_messages'] as const;
