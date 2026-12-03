@@ -4,7 +4,7 @@ import { GmailLinkCard } from '@renderer/components/gmail-link';
 import { Button } from '@renderer/components/ui/button';
 import { EmptyState } from '@renderer/components/ui/misc';
 import { Card, CardContent, PageHeader } from '@renderer/components/ui/primitives';
-import { call } from '@renderer/lib/ipc';
+import { call, errorText } from '@renderer/lib/ipc';
 import { cleanMailHtml, mailFrameDoc } from '@renderer/lib/mail-html';
 import { type MailList, type MailView, mailChannels } from '@shared/ipc/mail';
 
@@ -20,6 +20,13 @@ export function InboxPage() {
   useEffect(() => {
     void call(mailChannels.list, undefined).then(setData);
   }, []);
+  // While the reader or the Support agent works, load the list again every 3 seconds.
+  const working = !!data && (data.running || data.supportBusy);
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(() => void call(mailChannels.list, undefined).then(setData), 3000);
+    return () => clearInterval(t);
+  }, [working]);
   const msg = data?.messages.find((m) => m.id === open) ?? null;
   return (
     <div className="mx-auto max-w-5xl space-y-3">
@@ -52,6 +59,11 @@ export function InboxPage() {
           </span>
         </div>
       )}
+      {data?.supportProblem && (
+        <p className="text-sm text-danger" data-testid="inbox-support-problem">
+          {data.supportProblem}
+        </p>
+      )}
       {data && data.messages.length === 0 && <EmptyState icon={Mail} title="No mail" description="There is no mail to show." />}
       <div className="grid gap-3 md:grid-cols-[18rem_1fr]">
         <div className="space-y-1">
@@ -62,7 +74,7 @@ export function InboxPage() {
             </button>
           ))}
         </div>
-        {msg && <Message key={msg.id} m={msg} />}
+        {msg && <Message key={msg.id} m={msg} onData={setData} agentBusy={!!data?.supportBusy} />}
       </div>
       {data && data.filtered.length > 0 && (
         <div className="space-y-2 text-sm">
@@ -90,7 +102,7 @@ export function InboxPage() {
   );
 }
 
-function Message({ m }: { m: MailView }) {
+function Message({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean }) {
   const [rich, setRich] = useState(false);
   const doc = useMemo(() => (rich && m.html ? mailFrameDoc(cleanMailHtml(m.html)) : null), [rich, m.html]);
   return (
@@ -105,6 +117,7 @@ function Message({ m }: { m: MailView }) {
             {rich ? 'Show plain text' : 'Show formatted'}
           </Button>
         )}
+        <SupportBox m={m} onData={onData} agentBusy={agentBusy} />
         {doc ? (
           <iframe title="Formatted mail" sandbox="" srcDoc={doc} referrerPolicy="no-referrer" className="h-[28rem] w-full rounded border bg-white" data-testid="inbox-frame" />
         ) : (
@@ -114,5 +127,75 @@ function Message({ m }: { m: MailView }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The Support agent's decision on one mail (TASK-154). Drafts are never sent from here: Approve and send is TASK-156. */
+function SupportBox({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const act = (fn: () => Promise<MailList>) => {
+    setBusy(true);
+    setErr(null);
+    void fn()
+      .then(onData)
+      .catch((e) => setErr(errorText(e)))
+      .finally(() => setBusy(false));
+  };
+  const draft = () => act(() => call(mailChannels.draft, { id: m.id }));
+  const r = m.reply;
+  const open = r && r.state === 'open';
+  return (
+    <div className="space-y-2 rounded border p-2" data-testid="inbox-support" data-outcome={r?.outcome ?? 'none'} data-state={r?.state ?? 'none'}>
+      {!r ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground">{agentBusy ? 'The Support agent is reading new mail…' : 'No reply draft yet.'}</span>
+          <Button size="sm" onClick={draft} loading={busy} disabled={agentBusy} data-testid="inbox-draft">
+            Draft reply
+          </Button>
+        </div>
+      ) : open && r.outcome === 'elevated' ? (
+        <div className="space-y-1" data-testid="inbox-elevated">
+          <div className="font-medium text-warning">This email needs you. Rozi made no draft.</div>
+          <ul className="list-disc pl-5">
+            {r.reasons.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => act(() => call(mailChannels.replyState, { replyId: r.id, state: 'handled' }))} loading={busy} data-testid="inbox-handled">
+              I handled it
+            </Button>
+          </div>
+        </div>
+      ) : open && r.outcome === 'draft' ? (
+        <div className="space-y-1" data-testid="inbox-draft-box">
+          <div className="font-medium">Reply draft (not sent)</div>
+          <div className="text-muted-foreground">Subject: {r.subject}</div>
+          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 font-sans" data-testid="inbox-draft-text">
+            {r.body}
+          </pre>
+          <div className="text-muted-foreground">
+            Made by {r.madeBy}. Approve and send comes in the next update.
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={draft} loading={busy} disabled={agentBusy} data-testid="inbox-redraft">
+              Draft again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => act(() => call(mailChannels.replyState, { replyId: r.id, state: 'dismissed' }))} disabled={busy} data-testid="inbox-dismiss">
+              Throw away
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground">{r.state === 'handled' ? 'You handled this email.' : 'The draft was thrown away.'}</span>
+          <Button size="sm" variant="outline" onClick={draft} loading={busy} data-testid="inbox-draft">
+            Draft reply
+          </Button>
+        </div>
+      )}
+      {err ? <p className="text-danger" data-testid="inbox-support-error">{err}</p> : null}
+    </div>
   );
 }

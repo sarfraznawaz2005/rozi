@@ -119,6 +119,13 @@ export function registerTestHooks(): void {
 		return { ok: true as const };
 	});
 	handle(ch.sellDialogSeen, () => testDialogSeen());
+	handle(ch.mailInsert, (m) => {
+		const t = new Date().toISOString();
+		db()
+			.prepare("INSERT INTO mail_messages (id, thread_id, message_id, from_addr, from_name, subject, received_at, text, html, status, filter_reason, auto_reply, spf, dkim, dmarc, fetched_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, NULL, 'ok', NULL, 0, 'pass', 'pass', 'pass', ?)")
+			.run(m.id, `t-${m.id}`, m.fromAddr.toLowerCase(), m.fromName, m.subject, t, m.text, t);
+		return { ok: true as const };
+	});
 	handle(ch.mailAdd, (m) => {
 		addTestMail(m);
 		return { ok: true as const };

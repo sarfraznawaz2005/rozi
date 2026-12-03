@@ -222,6 +222,39 @@ try {
     !g.attachmentReads &&
     g.gets === gets1 &&
     gets1 === 3;
+  // TASK-154, the automatic path with no AI provider: after a read, new ok mail goes to the Support agent. The refund
+  // mail is sent to the owner by Rozi's rules (no AI); the plain question stops the batch with a clear line, because
+  // no AI provider is set. Needs You lists the refund mail; "Done" there marks it handled on the Inbox page.
+  MAILS.push(
+    mail('refund2', [['Authentication-Results', GOOD_AR], ['From', 'Ayesha <buyer@shop.example>'], ['Subject', 'Planner'], ['Message-ID', '<r2@shop.example>']], 'The file does not open. I want a refund please.'),
+    mail('plain2', [['Authentication-Results', GOOD_AR], ['From', 'Bilal <bilal@shop.example>'], ['Subject', 'Sizes'], ['Message-ID', '<p2@shop.example>']], 'Hi, does the planner come in A5 size?'),
+  );
+  MAILS[MAILS.length - 2].internalDate = String(Date.now() - 30_000);
+  MAILS[MAILS.length - 1].internalDate = String(Date.now() - 20_000);
+  await w.getByTestId('inbox-check-now').click();
+  await w.getByTestId('inbox-support-problem').waitFor({ timeout: 30_000 });
+  const problem = await w.getByTestId('inbox-support-problem').innerText();
+  await w.locator('[data-testid="inbox-item"]', { hasText: 'Planner' }).click();
+  await w.getByTestId('inbox-elevated').waitFor({ timeout: 10_000 });
+  const elevatedText = await w.getByTestId('inbox-elevated').innerText();
+  const st = await w.evaluate(() => window.rozi.invoke('approvals:state', undefined));
+  const mailItems = st.waiting.filter((i) => i.source === 'mail');
+  await w.evaluate((id) => window.rozi.invoke('approvals:decide', { id, action: 'done' }), mailItems[0]?.id ?? 'none');
+  await w.getByTestId('inbox-check-now').click();
+  await w.locator('[data-testid="inbox-item"]', { hasText: 'Planner' }).click();
+  await w.locator('[data-testid="inbox-support"][data-state="handled"]').waitFor({ timeout: 10_000 });
+  const plainBox = await (async () => {
+    await w.locator('[data-testid="inbox-item"]', { hasText: 'Sizes' }).click();
+    return w.getByTestId('inbox-support').getAttribute('data-outcome');
+  })();
+  checks.autoSupportAfterRead =
+    /refund/i.test(elevatedText) &&
+    /The Support agent stopped/.test(problem) &&
+    mailItems.length === 1 &&
+    mailItems[0].title === 'An email needs your answer' &&
+    !mailItems[0].summary.includes('refund please') &&
+    plainBox === 'none';
+  notes.push(`support: problem "${problem}"; elevated "${elevatedText.replace(/\s+/g, ' ')}"; needs-you ${JSON.stringify(mailItems.map((i) => ({ title: i.title, summary: i.summary })))}; plain mail box ${plainBox}`);
   notes.push(`reader: ${items} shown, last run "${lastRun}", filtered ${JSON.stringify(filteredText)}, list "${g.listQuery}", gets ${g.gets}`);
   notes.push(`after restart: linked=${linkedAtStart}, check "${msg2}", refresh grants ${g.grants.refresh}, code grants ${g.grants.code}`);
   await app.close();
@@ -265,4 +298,4 @@ const passed = Object.values(checks).filter(Boolean).length;
 for (const [k, v] of Object.entries(checks)) console.log(`${v ? 'PASS' : 'FAIL'} ${k}`);
 for (const n of notes) console.log(`note: ${n}`);
 console.log(`${passed}/${total} checks passed`);
-process.exit(passed === total && total === 10 ? 0 : 1);
+process.exit(passed === total && total === 11 ? 0 : 1);

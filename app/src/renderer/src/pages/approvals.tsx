@@ -26,7 +26,7 @@ const when = (iso: string | null) => {
   }
 };
 
-const SOURCE: Record<OwnerItem['source'], string> = { schedule: 'Schedule', agent: 'Agent', 'paid-key': 'Paid key', resume: 'Go on?', 'way-test': 'Way test', browser: 'Browser', publish: 'Go live', share: 'Share', sell: 'Sell My App' };
+const SOURCE: Record<OwnerItem['source'], string> = { schedule: 'Schedule', agent: 'Agent', 'paid-key': 'Paid key', resume: 'Go on?', 'way-test': 'Way test', browser: 'Browser', publish: 'Go live', share: 'Share', sell: 'Sell My App', mail: 'Email' };
 const OUTCOME: Record<string, { label: string; tone: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
   running: { label: 'Working', tone: 'primary' },
   done: { label: 'Done', tone: 'success' },

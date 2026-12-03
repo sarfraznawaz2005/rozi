@@ -19,7 +19,7 @@ export type ItemKind = z.infer<typeof ItemKind>;
 /** "resume": a run that was cut off (power cut, crash, lost internet) asks before it goes on (TASK-101). */
 /** "way-test": the owner tests an earning way with a real account (TASK-107). */
 /** "publish": a store draft waits for the owner's go-live answer (TASK-143). */
-export const ItemSource = z.enum(["schedule", "agent", "paid-key", "resume", "way-test", "browser", "publish", "share", "sell"]);
+export const ItemSource = z.enum(["schedule", "agent", "paid-key", "resume", "way-test", "browser", "publish", "share", "sell", "mail"]);
 export type ItemSource = z.infer<typeof ItemSource>;
 
 /** One tool call that waits for the owner. `input` is shown as text, never run in the page. */

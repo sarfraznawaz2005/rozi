@@ -21,7 +21,8 @@ export const AGENT_SKILLS: Readonly<Record<string, readonly string[]>> = Object.
 	creator: Object.freeze(["gumroad-listing", "copywriting", "product-marketing", "social", "canvas-design", "humanizer", "freelance-writing", "pricing"]),
 	builder: Object.freeze(["frontend-design"]),
 	publisher: Object.freeze(["humanizer", "freelance-writing"]),
-	support: Object.freeze(["humanizer"]),
+	// TASK-154: one call, no tools; drafts one customer email reply the owner approves before it is sent.
+	support: Object.freeze(["support-reply", "humanizer"]),
 	// TASK-139: one call, no tools; drafts a proposal the owner sends by hand.
 	"proposal-writer": Object.freeze(["proposals", "freelance-writing", "humanizer"]),
 });

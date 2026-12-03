@@ -485,3 +485,41 @@ export function sellSource(deps: {
 		},
 	};
 }
+
+/** An email the Support agent sent to the owner (TASK-154). The title is fixed text: the subject is untrusted. */
+export function mailSource(deps: {
+	list(): { id: string; from: string; mailSubject: string; category: string; reasons: string[]; attack: boolean; createdAt: string }[];
+	answer(replyId: string, state: "handled" | "dismissed"): void;
+	finished(ref: string, outcome: "done" | "failed" | "stopped", detail: string): void;
+}): ItemSourceImpl {
+	return {
+		name: "mail",
+		list: () =>
+			deps.list().map((r) => ({
+				id: `mail:${r.id}`,
+				kind: "needs_you" as const,
+				source: "mail" as const,
+				ref: r.id,
+				title: "An email needs your answer",
+				// Fixed words and the category name only: the reasons may be model text, and the subject is mail text.
+				summary: `Rozi made no draft for this email (${r.category}). Open it to see why.`,
+				createdAt: r.createdAt,
+				expiresAt: null,
+				outside: false,
+				calls: [],
+				card: {
+					goal: `Answer the email from ${r.from} yourself. Subject: ${r.mailSubject || "(none)"}`,
+					done: [],
+					links: [],
+					screenshots: [],
+					why: `${r.attack ? "The email tried to give the AI orders. " : ""}Rozi does not draft a reply for this kind of email. ${r.reasons.join(" ")}`,
+					steps: ["Read the email on the Email Inbox page.", "Answer it yourself in Gmail, or decide that it needs no answer.", '"Done" when it is handled. "Cancel" to close this item without an answer.'],
+				},
+			})),
+		answer: (item, action) => {
+			if (action !== "done" && action !== "cancel") throw new Error(`"${action}" is not an answer for an email.`);
+			deps.answer(item.ref, action === "done" ? "handled" : "dismissed");
+			deps.finished(item.ref, action === "done" ? "done" : "stopped", action === "done" ? "Marked as handled." : "Closed without an answer.");
+		},
+	};
+}

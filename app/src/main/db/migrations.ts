@@ -1134,6 +1134,33 @@ CREATE TABLE mail_messages (
 CREATE INDEX mail_messages_at ON mail_messages(status, received_at);
 `,
   },
+  {
+    version: 34,
+    name: 'mail_replies',
+    sql: `
+-- The Support agent (TASK-154). One row per decision on one ok mail: a reply draft, or "elevated" (the owner
+-- answers it). Code made the outcome; the AI only proposed. A draft has a body; an elevated row has none.
+-- state: open (waits for the owner), handled (the owner answered it), dismissed (the owner threw the draft away).
+-- The send gate (TASK-156) adds the approval and the send; a newer row for the same mail replaces an older one.
+CREATE TABLE mail_replies (
+	id         TEXT PRIMARY KEY,
+	mail_id    TEXT NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+	outcome    TEXT NOT NULL CHECK (outcome IN ('draft', 'elevated')),
+	category   TEXT NOT NULL,
+	reasons    TEXT NOT NULL CHECK (json_valid(reasons)),
+	attack     INTEGER NOT NULL DEFAULT 0 CHECK (attack IN (0, 1)),
+	subject    TEXT,
+	body       TEXT,
+	made_by    TEXT NOT NULL,
+	state      TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'handled', 'dismissed')),
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	CHECK ((outcome = 'draft') = (body IS NOT NULL AND subject IS NOT NULL))
+);
+CREATE INDEX mail_replies_mail ON mail_replies(mail_id, created_at);
+CREATE INDEX mail_replies_open ON mail_replies(state, outcome);
+`,
+  },
 ];
 
-export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends', 'mail_messages'] as const;
+export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends', 'mail_messages', 'mail_replies'] as const;

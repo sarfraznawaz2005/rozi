@@ -25,7 +25,8 @@ import { createApprovals, type Approvals } from "./engine";
 import { approvalHub } from "./hub";
 import { listings, onListingsChanged, publisher } from "../listings";
 import { dismissSellNeedsYou, isSellStoreRow, onSellChanged, sellDecline, sellGoLive, sellNeedsYou, sellWaitingForLive } from "../sell";
-import { agentSource, browserSource, paidKeySource, publishSource, resumeSource, scheduleSource, sellSource, shareSource, wayTestSource } from "./sources";
+import { agentSource, browserSource, mailSource, paidKeySource, publishSource, resumeSource, scheduleSource, sellSource, shareSource, wayTestSource } from "./sources";
+import { onSupportChanged, setReplyState, supportAgent } from "../support";
 import { browser } from "../browser";
 import { STOP_TEXT } from "@shared/browser/stops";
 import { gateSettings, onWaysChanged, ways } from "../ways";
@@ -119,6 +120,11 @@ export function approvals(): Approvals {
 				answer: (id, status, note) => listings().answerFree(id, status, note),
 				finished: (ref, outcome, detail) => void engine?.finished("share", ref, outcome, detail),
 			}),
+			mailSource({
+				list: () => supportAgent().openElevated(),
+				answer: (id, state) => setReplyState(id, state),
+				finished: (ref, outcome, detail) => void engine?.finished("mail", ref, outcome, detail),
+			}),
 			sellSource({
 				list: () => sellNeedsYou(),
 				dismiss: (appId, hash) => dismissSellNeedsYou(appId, hash),
@@ -149,6 +155,7 @@ export function startApprovals(): void {
 	onWaysChanged(() => void e.refresh());
 	onListingsChanged(() => void e.refresh());
 	onSellChanged(() => void e.refresh());
+	onSupportChanged(() => void e.refresh());
 	approvalHub.slotFinished = (slot) => {
 		e.finished("schedule", slot.id, slot.state === "done" ? "done" : "failed", slot.result);
 		const ok = slot.state === "done";

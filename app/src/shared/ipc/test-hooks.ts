@@ -74,6 +74,8 @@ export const testHookChannels = {
 	browserCloseSignIn: defineChannel("test:browser:closeSignIn", z.object({ id: z.string().min(1).max(40) }), z.object({ closed: z.boolean() })),
 	browserOpen: defineChannel("test:browser:open", z.object({}).optional(), z.object({ sessions: z.number(), signIns: z.number(), profileRoot: z.string() })),
 	/** TASK-157: sample mail for the Email Inbox page (no Gmail in tests). */
+	/** TASK-154: a made-up mail that passed the checks, straight into the temp database (dev checks only). */
+	mailInsert: defineChannel("test:mail:insert", z.object({ id: z.string().regex(/^[\w-]{1,40}$/), fromAddr: z.string().email(), fromName: z.string().max(100).nullable(), subject: z.string().max(300), text: z.string().max(20_000) }), z.object({ ok: z.literal(true) })),
 	mailAdd: defineChannel("test:mail:add", z.object({ id: z.string().min(1).max(60), from: z.string().max(200), subject: z.string().max(300), receivedAt: z.string().max(40), text: z.string().max(100_000).nullable(), html: z.string().max(500_000).nullable() }), z.object({ ok: z.literal(true) })),
 	/** TASK-125: a backup now (the check searches it for profile data). */
 	backupNow: defineChannel("test:backup:now", z.object({}).optional(), z.object({ path: z.string() })),

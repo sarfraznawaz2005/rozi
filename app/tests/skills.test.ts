@@ -40,7 +40,8 @@ describe("skills: each agent loads only its skills", () => {
 	});
 
 	it("tool agents get a list; support (no tools) gets its skills in full; a run can ask for one in full", () => {
-		const humanizer = store.forAgent("support")[0]!;
+		const humanizer = store.forAgent("support").find((s) => s.name === "humanizer")!;
+		expect(store.systemFor("support", "S.")).toContain(store.forAgent("support").find((s) => s.name === "support-reply")!.body);
 		expect(store.wantsTool("support")).toBe(false);
 		expect(store.systemFor("support", "S.")).toContain(humanizer.body);
 		expect(store.systemFor("publisher", "P.")).not.toContain(humanizer.body);
@@ -77,7 +78,7 @@ describe("skills: each agent loads only its skills", () => {
 describe("skills: license files are kept", () => {
 	const marketing = ["competitors", "copywriting", "customer-research", "offers", "pricing", "product-marketing", "social"];
 	const apache = ["canvas-design", "frontend-design"];
-	const own = ["freelance-writing", "gumroad-listing", "humanizer", "proposals", "public-pulse"];
+	const own = ["freelance-writing", "gumroad-listing", "humanizer", "proposals", "public-pulse", "support-reply"];
 
 	it("covers every bundled skill", () => {
 		expect([...marketing, ...apache, ...own].sort()).toEqual(folders);

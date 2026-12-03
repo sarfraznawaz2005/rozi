@@ -14,6 +14,22 @@ export const MailView = z.object({
 	text: z.string(),
 	/** The HTML part, or null. Shown only when the owner asks, cleaned, in a sandboxed frame. */
 	html: z.string().nullable(),
+	/** The Support agent's newest decision (TASK-154), or null when it has not looked at the mail. */
+	reply: z
+		.object({
+			id: z.string(),
+			outcome: z.enum(["draft", "elevated"]),
+			category: z.string(),
+			reasons: z.array(z.string()),
+			attack: z.boolean(),
+			subject: z.string().nullable(),
+			body: z.string().nullable(),
+			madeBy: z.string(),
+			state: z.enum(["open", "handled", "dismissed"]),
+			createdAt: z.string(),
+		})
+		.nullable()
+		.default(null),
 });
 export type MailView = z.infer<typeof MailView>;
 
@@ -45,13 +61,17 @@ export const FilteredMail = z.object({
 export type FilteredMail = z.infer<typeof FilteredMail>;
 export const MailRun = z.object({ at: z.string(), added: z.number(), filtered: z.number(), error: z.string().nullable() });
 export type MailRun = z.infer<typeof MailRun>;
-export const MailList = z.object({ linked: z.boolean(), messages: z.array(MailView), filtered: z.array(FilteredMail), lastRun: MailRun.nullable(), running: z.boolean() });
+export const MailList = z.object({ linked: z.boolean(), messages: z.array(MailView), filtered: z.array(FilteredMail), lastRun: MailRun.nullable(), running: z.boolean(), supportBusy: z.boolean(), supportProblem: z.string().nullable() });
 export type MailList = z.infer<typeof MailList>;
 
 export const mailChannels = {
 	list: defineChannel("mail:list", NoInput, MailList),
 	/** Reads new mail now (the reader also runs every 5 minutes while Rozi is open). */
 	checkNow: defineChannel("mail:check-now", NoInput, MailList),
+	/** The Support agent looks at one mail now (also older mail). */
+	draft: defineChannel("mail:draft", z.object({ id: z.string().min(1).max(200) }), MailList),
+	/** The owner throws a draft away, or says an elevated mail is handled. */
+	replyState: defineChannel("mail:reply-state", z.object({ replyId: z.string().min(1).max(100), state: z.enum(["handled", "dismissed"]) }), MailList),
 	gmailStatus: defineChannel("mail:gmail:status", NoInput, GmailStatus),
 	/** Typed client ID and secret. The secret is sealed in main and never sent back. */
 	gmailSaveClient: defineChannel("mail:gmail:save-client", z.object({ clientId: z.string().max(200), clientSecret: z.string().max(200) }), GmailResult),
