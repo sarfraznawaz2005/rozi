@@ -1,0 +1,218 @@
+// TASK-038: the Gmail link in the real app, against a fake Google on 127.0.0.1 (no real Google is reached).
+// Run: npx electron-vite build && node scripts/verify-gmail.mjs
+// Fresh temp data folder (ROZI_USER_DATA), kept for the 3 starts of one run, then removed; port 9410.
+// Start 1: the owner types the Desktop client, clicks Link Gmail; the fake "browser" opens the fake Google page, which
+// sends it back to Rozi's 127.0.0.1 address with a code. The fake Google checks PKCE (S256), the redirect and the client.
+// No client secret, refresh token or access token is in any file in the data folder in plain text (database, logs).
+// Start 2: Rozi is linked from the saved, sealed token alone, and "Check the link" gets a new access token with it.
+// Start 3: Google ends the access (the fake revokes the token): Check says so and Rozi is not linked. Then a new
+// sign-in and Unlink: Rozi asks Google to revoke the token and forgets it.
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { listenSafe } from './lib/listen.mjs';
+const electron = createRequire(import.meta.url)('electron');
+const PORT = 9410;
+const CLIENT_ID = '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com';
+const SECRET = 'GOCSPX-verify-secret-ZZQ';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const checks = {};
+const notes = [];
+const errors = [];
+const userData = mkdtempSync(join(tmpdir(), 'rozi-gmail-'));
+
+// ---------- the fake Google ----------
+const g = { challenge: '', redirect: '', refresh: null, n: 0, revoked: [], grants: { code: 0, refresh: 0 }, accessIssued: [] };
+const fake = createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    const u = new URL(req.url, 'http://x');
+    const form = new URLSearchParams(body);
+    const json = (code, o) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+    if (u.pathname === '/auth') {
+      g.challenge = u.searchParams.get('code_challenge');
+      g.redirect = u.searchParams.get('redirect_uri');
+      g.authQuery = Object.fromEntries(u.searchParams);
+      res.writeHead(302, { location: `${g.redirect}/?code=good-code&state=${encodeURIComponent(u.searchParams.get('state'))}` }).end();
+      return;
+    }
+    if (u.pathname === '/token') {
+      if (form.get('client_id') !== CLIENT_ID || form.get('client_secret') !== SECRET) return json(401, { error: 'invalid_client' });
+      const scope = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
+      if (form.get('grant_type') === 'authorization_code') {
+        const pkce = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') === g.challenge;
+        if (form.get('code') !== 'good-code' || !pkce || form.get('redirect_uri') !== g.redirect) return json(400, { error: 'invalid_grant' });
+        g.grants.code++;
+        g.refresh = `1//refresh-ZZQ-${++g.n}`;
+        const access = `ya29.access-ZZQ-${g.n}`;
+        g.accessIssued.push(access);
+        return json(200, { access_token: access, refresh_token: g.refresh, scope, expires_in: 3599, token_type: 'Bearer' });
+      }
+      if (form.get('grant_type') === 'refresh_token') {
+        if (form.get('refresh_token') !== g.refresh || g.revoked.includes(g.refresh)) return json(400, { error: 'invalid_grant' });
+        g.grants.refresh++;
+        const access = `ya29.access-ZZQ-r${g.grants.refresh}`;
+        g.accessIssued.push(access);
+        return json(200, { access_token: access, scope, expires_in: 3599, token_type: 'Bearer' });
+      }
+    }
+    if (u.pathname === '/revoke') {
+      g.revoked.push(form.get('token') ?? u.searchParams.get('token'));
+      return json(200, {});
+    }
+    if (u.pathname === '/gmail/v1/users/me/profile') {
+      const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (!g.accessIssued.includes(tok)) return json(401, { error: { code: 401 } });
+      return json(200, { emailAddress: 'owner.business@example.com' });
+    }
+    json(404, {});
+  });
+});
+const base = `http://127.0.0.1:${await listenSafe(fake)}`;
+
+async function launch() {
+  const child = spawn(electron, ['.', `--remote-debugging-port=${PORT}`], { cwd: join(import.meta.dirname, '..'), env: { ...process.env, ROZI_USER_DATA: userData, ROZI_TEST_HOOKS: '1', ROZI_TEST_TOASTS: 'fake' }, stdio: 'ignore' });
+  let browser;
+  let win;
+  for (let i = 0; i < 40 && !browser; i++) {
+    await sleep(500);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => undefined);
+  }
+  for (let i = 0; i < 30 && !win; i++) (win = browser.contexts()[0]?.pages().find((p) => p.url().startsWith('rozi://'))) || (await sleep(300));
+  win.on('pageerror', (e) => errors.push(String(e)));
+  win.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  await win.locator('h1').first().waitFor();
+  await win.evaluate((b) => window.rozi.invoke('test:gmail:fake', { base: b }), base);
+  const close = async () => {
+    await browser?.close().catch(() => {});
+    try {
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {}
+    await sleep(1500);
+  };
+  return { win, close };
+}
+const toInbox = async (win) => {
+  await win.evaluate(() => (location.hash = '#/inbox'));
+  await win.getByTestId('gmail-link').waitFor();
+};
+/** Every file in the data folder (database, WAL, logs): none may hold a secret or token in plain text. */
+function plainSecretsIn(dir) {
+  const hits = [];
+  const walk = (d) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (st.size < 200 * 1024 * 1024) {
+        const buf = readFileSync(p);
+        for (const t of [SECRET, 'refresh-ZZQ', 'access-ZZQ', 'good-code']) if (buf.includes(Buffer.from(t)) || buf.includes(Buffer.from(t, 'utf16le'))) hits.push(`${p.slice(userData.length)}: ${t}`);
+      }
+    }
+  };
+  walk(dir);
+  return hits;
+}
+
+let app;
+try {
+  // ---------- Start 1: add the client, link Gmail ----------
+  app = await launch();
+  let w = app.win;
+  await sleep(12000); // the same for the key made at start
+  await w.evaluate(() => window.rozi.invoke('setup:save', { country: 'PK', payout: { localBank: true, mobileWallet: true, payoneer: false }, aiImages: false }));
+  await w.reload();
+  await w.locator('main h1').first().waitFor();
+  await w.evaluate((b) => window.rozi.invoke('test:gmail:fake', { base: b }), base);
+  await toInbox(w);
+  await w.getByTestId('gmail-step-client').waitFor();
+  await w.getByTestId('gmail-type').click();
+  await w.getByTestId('gmail-client-id').fill('not-a-client-id');
+  await w.getByTestId('gmail-client-secret').fill(SECRET);
+  await w.getByTestId('gmail-save-client').click();
+  const badIdMsg = await w.getByTestId('gmail-msg').innerText();
+  await w.getByTestId('gmail-client-id').fill(CLIENT_ID);
+  await w.getByTestId('gmail-save-client').click();
+  await w.getByTestId('gmail-step-link').waitFor();
+  checks.clientSavedTypedAndBadIdRefused = /apps\.googleusercontent\.com/.test(badIdMsg) && (await w.getByTestId('gmail-step-link').innerText()).includes('1234…apps.googleusercontent.com');
+  await w.getByTestId('gmail-sign-in').click();
+  await w.getByTestId('gmail-step-linked').waitFor({ timeout: 20_000 });
+  const account = await w.getByTestId('gmail-account').innerText();
+  const q = g.authQuery ?? {};
+  checks.signInLoopbackPkce =
+    account === 'owner.business@example.com' &&
+    q.code_challenge_method === 'S256' &&
+    q.access_type === 'offline' &&
+    q.prompt === 'consent' &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(q.redirect_uri) &&
+    q.scope.split(' ').sort().join(' ') === 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send' &&
+    g.grants.code === 1 &&
+    (await w.getByTestId('inbox-linked').count()) === 1;
+  notes.push(`linked ${account}; loopback ${q.redirect_uri}; scope "${q.scope}"`);
+  const listenerClosed = await fetch(q.redirect_uri).then(
+    () => false,
+    () => true,
+  );
+  checks.listenerClosedAfterAnswer = listenerClosed;
+  await sleep(12000); // let Windows keep the key that unlocks sealed values before the hard stop (TASK-188)
+  await app.close();
+  app = null;
+  const hits1 = plainSecretsIn(userData);
+  checks.noPlainSecretOrTokenOnDisk = hits1.length === 0;
+  if (hits1.length) notes.push(`plain secrets found: ${hits1.join('; ')}`);
+
+  // ---------- Start 2: restart; linked from the sealed token alone ----------
+  app = await launch();
+  w = app.win;
+  await toInbox(w);
+  const linkedAtStart = (await w.getByTestId('gmail-link').getAttribute('data-linked')) === '1';
+  const before = g.grants.refresh;
+  await w.getByTestId('gmail-check').click();
+  await w.getByTestId('gmail-msg').waitFor();
+  const msg2 = await w.getByTestId('gmail-msg').innerText();
+  checks.survivesRestart = linkedAtStart && msg2 === 'The link works.' && g.grants.refresh === before + 1 && g.grants.code === 1;
+  notes.push(`after restart: linked=${linkedAtStart}, check "${msg2}", refresh grants ${g.grants.refresh}, code grants ${g.grants.code}`);
+  await app.close();
+  app = null;
+
+  // ---------- Start 3: Google ends the access; then link again and unlink ----------
+  g.revoked.push(g.refresh);
+  app = await launch();
+  w = app.win;
+  await toInbox(w);
+  await w.getByTestId('gmail-check').click();
+  await w.getByTestId('gmail-step-link').waitFor();
+  const msg3 = await w.getByTestId('gmail-msg').innerText();
+  checks.endedAccessIsShown = /Google ended Rozi's access/.test(msg3) && (await w.getByTestId('gmail-link').getAttribute('data-linked')) === '0';
+  await w.getByTestId('gmail-sign-in').click();
+  await w.getByTestId('gmail-step-linked').waitFor({ timeout: 20_000 });
+  const token = g.refresh;
+  await w.getByTestId('gmail-unlink').click();
+  await w.getByRole('button', { name: 'Unlink', exact: true }).last().click();
+  await w.getByTestId('gmail-step-link').waitFor();
+  const status = await w.evaluate(() => window.rozi.invoke('mail:gmail:status', undefined));
+  checks.unlinkRevokesAndForgets = g.revoked.includes(token) && !status.linked && status.account === null && status.clientSet && !JSON.stringify(status).includes(SECRET);
+  notes.push(`end: "${msg3}"; revoked ${g.revoked.length}; status ${JSON.stringify(status)}`);
+  checks.noPageErrors = errors.length === 0;
+  if (errors.length) notes.push(`errors: ${errors.slice(0, 5).join(' | ')}`);
+} catch (e) {
+  notes.push(`FAILED: ${e?.stack ?? e}`);
+} finally {
+  await app?.close();
+  fake.closeAllConnections();
+  fake.close();
+  rmSync(userData, { recursive: true, force: true });
+}
+
+const total = Object.keys(checks).length;
+const passed = Object.values(checks).filter(Boolean).length;
+for (const [k, v] of Object.entries(checks)) console.log(`${v ? 'PASS' : 'FAIL'} ${k}`);
+for (const n of notes) console.log(`note: ${n}`);
+console.log(`${passed}/${total} checks passed`);
+process.exit(passed === total && total === 8 ? 0 : 1);

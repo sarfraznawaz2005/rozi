@@ -67,6 +67,8 @@ export const testHookChannels = {
 	gumroadBase: defineChannel("test:gumroad:base", z.object({ url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+\/v2$/).nullable() }), z.object({ ok: z.literal(true) })),
 	/** Sets a listing's product file from a path (the real app uses a Windows file dialog). */
 	listingFile: defineChannel("test:listings:file", z.object({ id: z.string().min(1), path: z.string().min(3).max(500) }), z.object({ ok: z.literal(true) })),
+	/** TASK-038: Gmail sign-in goes to a local fake Google; its "browser" is a plain fetch of the sign-in page (null: real Google). */
+	gmailFake: defineChannel("test:gmail:fake", z.object({ base: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/).nullable() }), z.object({ ok: z.literal(true) })),
 	webTavily: defineChannel("test:web:tavily", z.object({ url: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+\/[\w/-]*$/).nullable() }), z.object({ ok: z.literal(true) })),
 	browserSite: defineChannel("test:browser:site", z.object({ origin: z.string().regex(/^http:\/\/127\.0\.0\.1:\d+$/) }), z.object({ ok: z.literal(true) })),
 	browserCloseSignIn: defineChannel("test:browser:closeSignIn", z.object({ id: z.string().min(1).max(40) }), z.object({ closed: z.boolean() })),

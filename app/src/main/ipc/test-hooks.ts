@@ -14,6 +14,7 @@ import { credentialStore } from "../broker";
 import { TEST_SERVICE } from "../agents/tools/credential";
 import { addDevSite, browser } from "../browser";
 import { allowLocalOrigin, setTestTavilyUrl } from "../web";
+import { setTestGoogle } from "../mail/gmail";
 import { evidence, setTestSourceBases } from "../evidence";
 import type { Snapshot } from "../evidence/store";
 import { createBackup } from "../db/backup";
@@ -201,6 +202,11 @@ export function registerTestHooks(): void {
 	});
 	handle(ch.listingFile, async ({ id, path }) => {
 		await setListingFile(id, path);
+		return { ok: true as const };
+	});
+	handle(ch.gmailFake, ({ base }) => {
+		// The fake "browser" only ever opens the fake Google's own page; its answer sends it on to Rozi's loopback address.
+		setTestGoogle(base, base ? async (url) => url.startsWith(`${base}/auth`) && (await fetch(url, { signal: AbortSignal.timeout(10_000) })).ok : null);
 		return { ok: true as const };
 	});
 	handle(ch.webTavily, ({ url }) => {

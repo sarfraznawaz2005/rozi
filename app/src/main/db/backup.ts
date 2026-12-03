@@ -68,7 +68,7 @@ export function rotateBackups(dir: string, keep = KEEP_BACKUPS): string[] {
 export const BACKUP_STRIP: { what: string; table: string; sql: string; left: string }[] = [
 	{ what: "AI provider keys", table: "providers", sql: "UPDATE providers SET secret = NULL WHERE secret IS NOT NULL", left: "SELECT count(*) AS n FROM providers WHERE secret IS NOT NULL" },
 	{ what: "credential forms", table: "credentials", sql: "DELETE FROM credentials", left: "SELECT count(*) AS n FROM credentials" },
-	{ what: "the Gumroad token and the web search key", table: "settings", sql: "DELETE FROM settings WHERE key IN ('gumroad.token', 'web.search.key')", left: "SELECT count(*) AS n FROM settings WHERE key IN ('gumroad.token', 'web.search.key')" },
+	{ what: "the Gumroad token, the web search key and the Gmail secrets", table: "settings", sql: "DELETE FROM settings WHERE key IN ('gumroad.token', 'web.search.key', 'gmail.clientSecret', 'gmail.refreshToken')", left: "SELECT count(*) AS n FROM settings WHERE key IN ('gumroad.token', 'web.search.key', 'gmail.clientSecret', 'gmail.refreshToken')" },
 ];
 /** A copy in progress. No restore looks at these names. */
 const PARTIAL_RE = /^\.partial-.*\.tmp$/;

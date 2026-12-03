@@ -17,6 +17,9 @@ const ALLOWED_HOSTS = [
   'mistral.ai',
   'ollama.com',
   'github.com',
+  // Gmail link (TASK-038): Google's sign-in page and the owner's Google Cloud console.
+  'accounts.google.com',
+  'console.cloud.google.com',
 ];
 
 export type LinkVerdict = 'open' | 'ask' | 'block';

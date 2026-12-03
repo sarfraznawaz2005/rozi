@@ -36,6 +36,8 @@ async function filled() {
 	const sealedB64 = async (v: string) => Buffer.from(await keystore.seal(v)).toString("base64");
 	repos.settings.set("gumroad.token", await sealedB64(`${MARK}-gumroad`));
 	repos.settings.set("web.search.key", await sealedB64(`${MARK}-search`));
+	repos.settings.set("gmail.clientSecret", await sealedB64(`${MARK}-gmail-secret`));
+	repos.settings.set("gmail.refreshToken", await sealedB64(`${MARK}-gmail-token`));
 	repos.settings.set("business.name", "Kept setting");
 	d.prepare("INSERT INTO credentials (id, service, why, fields, sealed, asked_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
 		"cred_00000000-0000-4000-8000-000000000001",
@@ -111,6 +113,7 @@ describe("backups hold no secrets (TASK-164)", () => {
 			"ai/store.ts": "providers",
 			"broker/store.ts": "credentials",
 			"listings/index.ts": "gumroad.token",
+			"mail/gmail-auth.ts": "'gmail.clientSecret', 'gmail.refreshToken'",
 			"security/keystore.ts": "(the keystore itself)",
 			"web/search.ts": "web.search.key",
 		};

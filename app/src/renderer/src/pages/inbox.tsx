@@ -1,5 +1,6 @@
 import { Mail } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { GmailLinkCard } from '@renderer/components/gmail-link';
 import { Button } from '@renderer/components/ui/button';
 import { EmptyState } from '@renderer/components/ui/misc';
 import { Card, CardContent, PageHeader } from '@renderer/components/ui/primitives';
@@ -21,7 +22,9 @@ export function InboxPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-3">
       <PageHeader title="Email Inbox" description="Customer mail, shown as plain text. Rozi drafts replies; you approve each one before it is sent." />
+      <GmailLinkCard onChange={(g) => setData((d) => (d ? { ...d, linked: g.linked } : d))} />
       {data && !data.linked && <p className="text-sm text-muted-foreground" data-testid="inbox-not-linked">Gmail is not linked yet. Mail shows here after you link the business Gmail.</p>}
+      {data?.linked && <p className="text-sm text-muted-foreground" data-testid="inbox-linked">Gmail is linked. Reading mail comes in a later update.</p>}
       {data && data.messages.length === 0 && <EmptyState icon={Mail} title="No mail" description="There is no mail to show." />}
       <div className="grid gap-3 md:grid-cols-[18rem_1fr]">
         <div className="space-y-1">
