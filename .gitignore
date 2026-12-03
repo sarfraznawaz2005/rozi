@@ -1,0 +1,49 @@
+# Dependencies and build output (made again by pnpm install and the build)
+node_modules/
+out/
+dist/
+dist-public/
+dist-*/
+*.exe
+*.blockmap
+
+# Secrets: never commit
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials/
+secrets/
+
+# Owner's private files (Google OAuth client JSON and similar): never commit
+Documents/
+client_secret*.json
+
+# Task tracker database (binary, changes on every aitasks command)
+.aitasks/
+
+# Check output: screenshots and results (made again by scripts/verify-*.mjs)
+app/scripts/shots/
+spike/evidence/*.log
+
+# Tool output
+.devtools
+evals/.promptfoo/
+evals/results/
+app/evals/.promptfoo/
+app/evals/results/
+*.log
+scratch/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Private plan and old spike output: kept on the owner's PC, not in the public repo
+PLAN.md
+spike/evidence/

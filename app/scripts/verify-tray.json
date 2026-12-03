@@ -1,0 +1,19 @@
+{
+  "at": "2026-11-05T18:06:13.653Z",
+  "part": "auto",
+  "ok": true,
+  "checks": {
+    "normalStartUp": true,
+    "normalStartVisible": true,
+    "loginEntryHidden": true,
+    "closeKeepsRunning": true,
+    "closeHidesWindow": true,
+    "secondLaunchShows": true,
+    "hiddenStartUp": true,
+    "hiddenStartNoWindow": true
+  },
+  "info": {
+    "runValue": "\"%LOCALAPPDATA%\\Programs\\rozi\\Rozi.exe\" --hidden",
+    "secondExit": 0
+  }
+}

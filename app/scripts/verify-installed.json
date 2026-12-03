@@ -1,0 +1,72 @@
+{
+  "at": "2026-12-03T14:56:48.575Z",
+  "exe": "%LOCALAPPDATA%\\Programs\\rozi\\Rozi.exe",
+  "ok": true,
+  "checks": {
+    "fuseRunAsNodeOff": true,
+    "fuseNodeOptionsOff": true,
+    "fuseInspectOff": true,
+    "fuseCookieEncryptionOn": true,
+    "fuseAsarIntegrityOn": true,
+    "fuseOnlyAsarOn": true,
+    "fuseFileExtraOff": true,
+    "runAsNodeIgnored": true,
+    "singleInstance": true,
+    "inspectIgnored": true,
+    "nodeOptionsIgnored": true,
+    "noNodeInPage": true,
+    "bridgeOnly": true,
+    "permissionsDenied": true,
+    "noNewWindow": true,
+    "noNavigateAway": true,
+    "noFrames": true,
+    "cspStrict": true,
+    "renderersSandboxed": true,
+    "securityLogged": true
+  },
+  "info": {
+    "fuses": [
+      "Fuse Version: v1",
+      "RunAsNode is Disabled",
+      "EnableCookieEncryption is Enabled",
+      "EnableNodeOptionsEnvironmentVariable is Disabled",
+      "EnableNodeCliInspectArguments is Disabled",
+      "EnableEmbeddedAsarIntegrityValidation is Enabled",
+      "OnlyLoadAppFromAsar is Enabled",
+      "LoadBrowserProcessSpecificV8Snapshot is Disabled",
+      "GrantFileProtocolExtraPrivileges is Disabled",
+      "undefined is Enabled"
+    ],
+    "dashboardText": "Rozi Dashboard Search or jump to… Ctrl K Dashboard Approvals Needs You Email Inbox EARN Earning Ways Local Services Job ",
+    "appUrl": "rozi://app/index.html",
+    "reach": {
+      "require": "undefined",
+      "process": "undefined",
+      "module": "undefined",
+      "Buffer": "undefined",
+      "bridge": [
+        "invoke",
+        "on",
+        "pathForFile"
+      ],
+      "bridgeFrozen": true
+    },
+    "perms": {
+      "notificationPermission": "denied",
+      "geoQuery": "denied",
+      "mic": "NotAllowedError",
+      "clipboardRead": "NotAllowedError"
+    },
+    "frames": [
+      "rozi://app/index.html",
+      "chrome-error://chromewebdata/"
+    ],
+    "rendererCount": 1,
+    "securityLogTail": [
+      "2026-11-05T17:11:13.326Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
+      "2026-11-05T18:05:19.577Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
+      "2026-12-02T11:02:15.503Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
+      "2026-12-03T14:56:40.455Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify"
+    ]
+  }
+}

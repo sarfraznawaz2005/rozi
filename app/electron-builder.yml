@@ -1,0 +1,46 @@
+appId: com.rozi.app
+productName: Rozi
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  # Agent skills with their LICENSE, OFL and SOURCE.md files (TASK-063). Inside app.asar: read only, and the asar fuse checks them.
+  - skills/**
+  # Fonts for the render engine (TASK-068), with their OFL license files.
+  - fonts/**
+asar: true
+# Window, taskbar, and tray icons, read at run time from process.resourcesPath.
+extraResources:
+  - from: resources
+    to: .
+    filter: ["icon.png", "tray.png"]
+win:
+  target: nsis
+  icon: resources/icon.ico
+# TASK-165: one-click, per user (no admin prompt), into %LOCALAPPDATA%\Programs\rozi. Start menu and desktop shortcut.
+# Uninstall keeps the owner's data in %APPDATA%\Rozi (earnings records, backups): deleting it needs the owner's own step.
+nsis:
+  oneClick: true
+  perMachine: false
+  createStartMenuShortcut: true
+  createDesktopShortcut: true
+  shortcutName: Rozi
+  uninstallDisplayName: Rozi
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+publish: null
+# Fuses are switches built into Rozi.exe. They turn off Electron features an attacker could misuse.
+electronFuses:
+  runAsNode: false                          # ELECTRON_RUN_AS_NODE is ignored. Use utilityProcess for Node helpers.
+  enableNodeOptionsEnvironmentVariable: false   # NODE_OPTIONS is ignored.
+  enableNodeCliInspectArguments: false      # --inspect and --inspect-brk are ignored.
+  enableCookieEncryption: true              # Cookies on disk are encrypted with the OS key.
+  enableEmbeddedAsarIntegrityValidation: true   # app.asar must match the hash built into the exe.
+  onlyLoadAppFromAsar: true                 # The app loads only from app.asar.
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false   # file:// pages get no extra powers.

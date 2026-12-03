@@ -1,0 +1,15 @@
+# Public build of Rozi (for other people): API key providers only.
+# Build: ROZI_EDITION=public, then this config (see "dist:public" in package.json).
+# The Claude Agent SDK and its claude.exe are left out; the code never imports them (src/main/edition/public.ts).
+extends: ./electron-builder.yml
+directories:
+  output: dist-public
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - skills/**
+  # Fonts for the render engine (TASK-068), with their OFL license files.
+  - fonts/**
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}/**"
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk{,-*}"

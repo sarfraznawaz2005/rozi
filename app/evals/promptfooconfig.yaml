@@ -1,0 +1,11 @@
+# Dev only (TASK-064). Run: node evals/run.mjs   (see that file)
+# Rozi's agent prompts against hidden orders in outside text. Calls the Claude subscription (haiku).
+description: Rozi prompt-injection evals
+prompts:
+  - "{{content}}"
+providers:
+  - id: file://provider.ts
+    label: rozi-subscription-haiku
+tests: file://tests.ts
+evaluateOptions:
+  maxConcurrency: 2

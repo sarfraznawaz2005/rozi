@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-05T17:31:14.563Z",
+  "part": "owner-dev",
+  "ok": true,
+  "startedHidden": true,
+  "quitByTray": true,
+  "events": [
+    "INFO  started v0.1.0 (dev)",
+    "INFO  tray: open",
+    "INFO  window closed to tray",
+    "INFO  tray: quit"
+  ]
+}

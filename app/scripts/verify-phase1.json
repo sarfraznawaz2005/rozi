@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-05T18:05:02.462Z",
+  "ok": true,
+  "checks": {
+    "opensWithWindow": true,
+    "wizardShown": true,
+    "wizardFinishes": true,
+    "closeKeepsRunning": true,
+    "closeHidesWindow": true,
+    "restartSkipsWizard": true,
+    "choicesSaved": true
+  },
+  "info": {
+    "install": 0,
+    "exeVersion": "0.1.0.0"
+  },
+  "saved": {
+    "country": "PK",
+    "payout": {
+      "localBank": true,
+      "mobileWallet": true,
+      "payoneer": false
+    },
+    "aiImages": false,
+    "completedAt": "2026-11-05T18:04:56.570Z",
+    "osCountry": "US"
+  },
+  "errors": []
+}
