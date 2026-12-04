@@ -1161,6 +1161,45 @@ CREATE INDEX mail_replies_mail ON mail_replies(mail_id, created_at);
 CREATE INDEX mail_replies_open ON mail_replies(state, outcome);
 `,
   },
+  {
+    version: 35,
+    name: 'mail_approvals',
+    sql: `
+-- The send gate (TASK-156). A reply's subject and body never change after they are saved: an owner edit is a new
+-- mail_replies row. One approval row per "Approve and send" click. hash is the sha256 of the exact recipient, subject,
+-- body, thread and In-Reply-To the owner saw. One approval sends at most one email: status only moves forward
+-- (approved -> sending -> sent, failed, or refused by the send limits; approved -> refused or stale), and only one approval per reply may be
+-- approved, sending, sent or failed. A failed send is final: Rozi cannot know if it left, so it never tries again.
+CREATE TRIGGER mail_replies_text_fixed BEFORE UPDATE ON mail_replies
+WHEN NEW.subject IS NOT OLD.subject OR NEW.body IS NOT OLD.body OR NEW.mail_id <> OLD.mail_id OR NEW.outcome <> OLD.outcome
+BEGIN
+	SELECT RAISE(ABORT, 'A reply draft does not change. An edit is a new draft.');
+END;
+CREATE TABLE mail_approvals (
+	id          TEXT PRIMARY KEY,
+	reply_id    TEXT NOT NULL REFERENCES mail_replies(id) ON DELETE CASCADE,
+	hash        TEXT NOT NULL CHECK (length(hash) = 64),
+	status      TEXT NOT NULL CHECK (status IN ('approved', 'sending', 'sent', 'failed', 'refused', 'stale')),
+	reason      TEXT,
+	gmail_id    TEXT,
+	approved_at TEXT NOT NULL,
+	updated_at  TEXT NOT NULL,
+	CHECK ((status = 'sent') = (gmail_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX mail_approvals_one ON mail_approvals(reply_id) WHERE status IN ('approved', 'sending', 'sent', 'failed');
+CREATE TRIGGER mail_approvals_new BEFORE INSERT ON mail_approvals
+WHEN NEW.status <> 'approved'
+BEGIN
+	SELECT RAISE(ABORT, 'An approval starts as approved.');
+END;
+CREATE TRIGGER mail_approvals_fixed BEFORE UPDATE ON mail_approvals
+WHEN NEW.id <> OLD.id OR NEW.reply_id <> OLD.reply_id OR NEW.hash <> OLD.hash OR NEW.approved_at <> OLD.approved_at
+	OR NOT ((OLD.status = 'approved' AND NEW.status IN ('sending', 'refused', 'stale')) OR (OLD.status = 'sending' AND NEW.status IN ('sent', 'failed', 'refused')))
+BEGIN
+	SELECT RAISE(ABORT, 'An approval is used once. It does not go back.');
+END;
+`,
+  },
 ];
 
-export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends', 'mail_messages', 'mail_replies'] as const;
+export const TABLES = ['settings', 'providers', 'ai_usage', 'agent_runs', 'work_items', 'orders', 'order_payments', 'sales_kits', 'service_work', 'service_trials', 'schedules', 'schedule_slots', 'activity', 'ways', 'way_countries', 'way_rechecks', 'credentials', 'browser_sites', 'way_policy_checks', 'evidence_sources', 'demand_items', 'evidence', 'ideas', 'idea_evidence', 'plans', 'builds', 'job_leads', 'proposals', 'listings', 'free_items', 'build_outputs', 'earnings', 'sell_apps', 'sell_answers', 'sell_inputs', 'sell_checks', 'sell_outputs', 'sell_marketing', 'sell_store_choice', 'sell_store', 'mail_sends', 'mail_messages', 'mail_replies', 'mail_approvals'] as const;

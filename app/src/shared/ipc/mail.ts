@@ -27,6 +27,12 @@ export const MailView = z.object({
 			madeBy: z.string(),
 			state: z.enum(["open", "handled", "dismissed"]),
 			createdAt: z.string(),
+			/** The send gate (TASK-156), for an open draft: the exact recipient, the hash of what is shown, and the filter's blocks. */
+			send: z.object({ to: z.string(), hash: z.string(), otherReplyTo: z.boolean(), blocked: z.array(z.string()) }).nullable().default(null),
+			/** Why an open draft cannot be sent at all. */
+			sendError: z.string().nullable().default(null),
+			/** The newest send try of this draft. */
+			lastSend: z.object({ status: z.enum(["approved", "sending", "sent", "failed", "refused", "stale"]), reason: z.string().nullable(), at: z.string() }).nullable().default(null),
 		})
 		.nullable()
 		.default(null),
@@ -72,6 +78,10 @@ export const mailChannels = {
 	draft: defineChannel("mail:draft", z.object({ id: z.string().min(1).max(200) }), MailList),
 	/** The owner throws a draft away, or says an elevated mail is handled. */
 	replyState: defineChannel("mail:reply-state", z.object({ replyId: z.string().min(1).max(100), state: z.enum(["handled", "dismissed"]) }), MailList),
+	/** The owner's edit of a draft. It becomes a new draft; an approval of the old text cannot send it. */
+	edit: defineChannel("mail:edit", z.object({ replyId: z.string().min(1).max(100), subject: z.string().max(300), body: z.string().max(5000) }), MailList),
+	/** Approve and send: one approval of the exact text shown (its hash), then one email. */
+	send: defineChannel("mail:send", z.object({ replyId: z.string().min(1).max(100), hash: z.string().regex(/^[0-9a-f]{64}$/) }), MailList),
 	gmailStatus: defineChannel("mail:gmail:status", NoInput, GmailStatus),
 	/** Typed client ID and secret. The secret is sealed in main and never sent back. */
 	gmailSaveClient: defineChannel("mail:gmail:save-client", z.object({ clientId: z.string().max(200), clientSecret: z.string().max(200) }), GmailResult),

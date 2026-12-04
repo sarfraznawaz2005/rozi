@@ -71,8 +71,15 @@ export function supportAgent(): Support {
 }
 
 /** The owner's answer on a decision (Needs You "Done", or the Inbox buttons). */
-export function setReplyState(replyId: string, state: "handled" | "dismissed"): void {
-	supportAgent().setState(replyId, state);
+export function setReplyState(replyId: string, state: "handled" | "dismissed" | null): void {
+	// null: the state already changed (the send gate marked the draft handled); only tell the listeners.
+	if (state) supportAgent().setState(replyId, state);
+	changed();
+}
+
+/** The owner's edit: a new draft row replaces the open one (TASK-156). */
+export function editReply(replyId: string, subject: string, body: string): void {
+	supportAgent().edit(replyId, subject, body);
 	changed();
 }
 

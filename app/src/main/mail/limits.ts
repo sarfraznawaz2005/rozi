@@ -6,7 +6,7 @@ import { inTransaction } from "../db/connection";
  * Mail send limits (TASK-158, PLAN section 7a "Other safety"). Code, no AI. One step checks the limits and writes the
  * decision in the same IMMEDIATE transaction (migration 32 `mail_sends`), so a restart keeps every count and two
  * sends at once cannot both pass. A send that later fails still counts: it may have left.
- * Rozi has no send code yet (TASK-156); the send gate must call `decide` first and send only on `ok`.
+ * The send gate (send.ts, TASK-156) calls `decide` after the approval is used up, and sends only on `ok`.
  */
 export const MAIL_LIMITS = {
 	perHour: 10,

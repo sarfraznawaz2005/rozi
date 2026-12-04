@@ -126,6 +126,14 @@ export function registerTestHooks(): void {
 			.run(m.id, `t-${m.id}`, m.fromAddr.toLowerCase(), m.fromName, m.subject, t, m.text, t);
 		return { ok: true as const };
 	});
+	handle(ch.mailDraft, ({ mailId, subject, body }) => {
+		const t = new Date().toISOString();
+		const replyId = randomUUID();
+		db()
+			.prepare("INSERT INTO mail_replies (id, mail_id, outcome, category, reasons, attack, subject, body, made_by, state, created_at, updated_at) VALUES (?, ?, 'draft', 'question', '[]', 0, ?, ?, 'Test draft', 'open', ?, ?)")
+			.run(replyId, mailId, subject, body, t, t);
+		return { replyId };
+	});
 	handle(ch.mailAdd, (m) => {
 		addTestMail(m);
 		return { ok: true as const };

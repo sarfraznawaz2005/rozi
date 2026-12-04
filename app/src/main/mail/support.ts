@@ -258,6 +258,18 @@ export function createSupport(deps: SupportDeps) {
 			).map((r) => ({ ...rowToReply(r), from: String(r.from_addr), mailSubject: String(r.mail_subject) }));
 		},
 
+		/** The owner's edit (TASK-156): a NEW draft row replaces the open one, so an approval of the old text cannot send the new text. */
+		edit(replyId: string, subject: string, body: string): ReplyRow {
+			const old = deps.getDb().prepare("SELECT * FROM mail_replies WHERE id = ?").get(replyId) as Record<string, unknown> | undefined;
+			if (!old || old.state !== "open" || old.outcome !== "draft") throw new SupportError("This draft is no longer open. Load the page again.");
+			const s = subject.trim();
+			const b = body.trim();
+			if (!s || s.length > 300 || /[\r\n]/.test(subject)) throw new SupportError("The subject must be one line of at most 300 characters.");
+			if (b.length < 2 || b.length > 5000) throw new SupportError("The reply must have 2 to 5000 characters.");
+			const prev = rowToReply(old);
+			return save(prev.mailId, { outcome: "draft", category: prev.category, reasons: prev.reasons, attack: prev.attack, subject: s, body: b, madeBy: "The owner (edited)" });
+		},
+
 		setState(replyId: string, state: "handled" | "dismissed"): void {
 			const res = deps.getDb().prepare("UPDATE mail_replies SET state = ?, updated_at = ? WHERE id = ? AND state = 'open'").run(state, now(), replyId);
 			if (Number(res.changes) !== 1) throw new SupportError("This item was already answered.");

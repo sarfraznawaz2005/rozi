@@ -77,9 +77,9 @@ try {
 
 	// 3. Rule list (PLAN section 2): texts that only exist where the rule is enforced.
 	const RULES = [
-		// Rule 10 too: agents get no email-send tool. The draft filter joins the app with the Gmail send path (TASK-026,
-		// postponed); add its text here then ("a link that is not on the allowed list").
+		// Rule 10 too: agents get no email-send tool, and the send gate (TASK-156) runs the draft filter before Gmail.
 		["7, 10 no money work and no email-send tool", "Rozi agents get no payment, payment QR, email-send or image tool."],
+		["10 the draft filter guards every send", "a link that is not on the allowed list"],
 		["2, 7 browser stops on a card or bank field", "The page has a card or bank field."],
 		["1, 2 browser stops on a captcha", "The page has a captcha frame."],
 		["8 code decides done (database trigger)", "Work is done only when every check passes."],

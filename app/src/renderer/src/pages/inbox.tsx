@@ -74,7 +74,7 @@ export function InboxPage() {
             </button>
           ))}
         </div>
-        {msg && <Message key={msg.id} m={msg} onData={setData} agentBusy={!!data?.supportBusy} />}
+        {msg && <Message key={msg.id} m={msg} onData={setData} agentBusy={!!data?.supportBusy} linked={!!data?.linked} />}
       </div>
       {data && data.filtered.length > 0 && (
         <div className="space-y-2 text-sm">
@@ -102,7 +102,7 @@ export function InboxPage() {
   );
 }
 
-function Message({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean }) {
+function Message({ m, onData, agentBusy, linked }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean; linked: boolean }) {
   const [rich, setRich] = useState(false);
   const doc = useMemo(() => (rich && m.html ? mailFrameDoc(cleanMailHtml(m.html)) : null), [rich, m.html]);
   return (
@@ -117,7 +117,7 @@ function Message({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) 
             {rich ? 'Show plain text' : 'Show formatted'}
           </Button>
         )}
-        <SupportBox m={m} onData={onData} agentBusy={agentBusy} />
+        <SupportBox m={m} onData={onData} agentBusy={agentBusy} linked={linked} />
         {doc ? (
           <iframe title="Formatted mail" sandbox="" srcDoc={doc} referrerPolicy="no-referrer" className="h-[28rem] w-full rounded border bg-white" data-testid="inbox-frame" />
         ) : (
@@ -130,8 +130,8 @@ function Message({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) 
   );
 }
 
-/** The Support agent's decision on one mail (TASK-154). Drafts are never sent from here: Approve and send is TASK-156. */
-function SupportBox({ m, onData, agentBusy }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean }) {
+/** The Support agent's decision on one mail (TASK-154), and Approve and send (TASK-156). */
+function SupportBox({ m, onData, agentBusy, linked }: { m: MailView; onData: (d: MailList) => void; agentBusy: boolean; linked: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const act = (fn: () => Promise<MailList>) => {
@@ -139,7 +139,11 @@ function SupportBox({ m, onData, agentBusy }: { m: MailView; onData: (d: MailLis
     setErr(null);
     void fn()
       .then(onData)
-      .catch((e) => setErr(errorText(e)))
+      .catch((e) => {
+        setErr(errorText(e));
+        // A refused or failed send changed the draft's state: show it now.
+        void call(mailChannels.list, undefined).then(onData);
+      })
       .finally(() => setBusy(false));
   };
   const draft = () => act(() => call(mailChannels.draft, { id: m.id }));
@@ -169,33 +173,113 @@ function SupportBox({ m, onData, agentBusy }: { m: MailView; onData: (d: MailLis
           </div>
         </div>
       ) : open && r.outcome === 'draft' ? (
-        <div className="space-y-1" data-testid="inbox-draft-box">
-          <div className="font-medium">Reply draft (not sent)</div>
-          <div className="text-muted-foreground">Subject: {r.subject}</div>
-          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 font-sans" data-testid="inbox-draft-text">
-            {r.body}
-          </pre>
-          <div className="text-muted-foreground">
-            Made by {r.madeBy}. Approve and send comes in the next update.
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={draft} loading={busy} disabled={agentBusy} data-testid="inbox-redraft">
-              Draft again
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => act(() => call(mailChannels.replyState, { replyId: r.id, state: 'dismissed' }))} disabled={busy} data-testid="inbox-dismiss">
-              Throw away
-            </Button>
-          </div>
-        </div>
+        <DraftBox r={r} busy={busy} agentBusy={agentBusy} linked={linked} act={act} onRedraft={draft} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground">{r.state === 'handled' ? 'You handled this email.' : 'The draft was thrown away.'}</span>
+          <span className="text-muted-foreground" data-testid="inbox-closed">
+            {r.lastSend?.status === 'sent' ? `Reply sent on ${new Date(r.lastSend.at).toLocaleString()}.` : r.state === 'handled' ? 'You handled this email.' : 'The draft was thrown away.'}
+          </span>
           <Button size="sm" variant="outline" onClick={draft} loading={busy} data-testid="inbox-draft">
             Draft reply
           </Button>
         </div>
       )}
       {err ? <p className="text-danger" data-testid="inbox-support-error">{err}</p> : null}
+    </div>
+  );
+}
+
+type Reply = NonNullable<MailView['reply']>;
+
+/**
+ * An open draft (TASK-156). The owner can edit it (an edit is a new draft) and approve it. "Approve and send" sends
+ * the hash of exactly what is on screen; main sends only when the draft in the database still has that hash.
+ */
+function DraftBox({ r, busy, agentBusy, linked, act, onRedraft }: { r: Reply; busy: boolean; agentBusy: boolean; linked: boolean; act: (fn: () => Promise<MailList>) => void; onRedraft: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [subject, setSubject] = useState(r.subject ?? '');
+  const [body, setBody] = useState(r.body ?? '');
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    setEditing(false);
+    setSure(false);
+    setSubject(r.subject ?? '');
+    setBody(r.body ?? '');
+  }, [r.id, r.subject, r.body, r.lastSend?.status, r.lastSend?.at]);
+  const s = r.send;
+  const last = r.lastSend;
+  // After a failed or unfinished send, Rozi does not know if the mail left: this draft cannot be sent again.
+  const canSend = linked && !!s && s.blocked.length === 0 && !editing && last?.status !== 'failed' && last?.status !== 'sending';
+  return (
+    <div className="space-y-1" data-testid="inbox-draft-box" data-reply={r.id}>
+      <div className="font-medium">Reply draft (not sent yet)</div>
+      {s ? (
+        <div className="text-muted-foreground" data-testid="inbox-draft-to">
+          To: {s.to}
+        </div>
+      ) : null}
+      {s?.otherReplyTo ? <div className="text-warning">This email asked for replies to another address. Rozi replies only to the sender that Google checked.</div> : null}
+      {editing ? (
+        <div className="space-y-1">
+          <input className="w-full rounded border bg-background p-1" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} data-testid="inbox-edit-subject" aria-label="Subject" />
+          <textarea className="h-48 w-full rounded border bg-background p-2 font-sans" value={body} maxLength={5000} onChange={(e) => setBody(e.target.value)} data-testid="inbox-edit-body" aria-label="Reply text" />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => act(() => call(mailChannels.edit, { replyId: r.id, subject, body }))} loading={busy} data-testid="inbox-edit-save">
+              Save edit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={busy}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="text-muted-foreground">Subject: {r.subject}</div>
+          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 font-sans" data-testid="inbox-draft-text">
+            {r.body}
+          </pre>
+        </>
+      )}
+      <div className="text-muted-foreground">Made by {r.madeBy}.</div>
+      {s && s.blocked.length > 0 ? (
+        <div className="text-danger" data-testid="inbox-send-blocked">
+          Rozi cannot send this draft. It has {s.blocked.join('; ')}. Edit the draft.
+        </div>
+      ) : null}
+      {r.sendError ? <div className="text-danger" data-testid="inbox-send-error">{r.sendError}</div> : null}
+      {!linked ? <div className="text-muted-foreground">Link Gmail on this page to send replies.</div> : null}
+      {last && last.status !== 'sent' && last.reason ? (
+        <div className={last.status === 'failed' ? 'text-danger' : 'text-muted-foreground'} data-testid="inbox-last-send">
+          {last.reason}
+        </div>
+      ) : null}
+      {!editing ? (
+        <div className="flex flex-wrap gap-2">
+          {sure ? (
+            <>
+              <Button size="sm" onClick={() => s && act(() => call(mailChannels.send, { replyId: r.id, hash: s.hash }))} loading={busy} disabled={!canSend} data-testid="inbox-send-confirm">
+                Yes, send this email
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSure(false)} disabled={busy}>
+                Not yet
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" onClick={() => setSure(true)} disabled={!canSend || busy} data-testid="inbox-send">
+              Approve and send
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)} disabled={busy} data-testid="inbox-edit">
+            Edit
+          </Button>
+          <Button size="sm" variant="outline" onClick={onRedraft} loading={busy} disabled={agentBusy} data-testid="inbox-redraft">
+            Draft again
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => act(() => call(mailChannels.replyState, { replyId: r.id, state: 'dismissed' }))} disabled={busy} data-testid="inbox-dismiss">
+            Throw away
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

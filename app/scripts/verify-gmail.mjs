@@ -1,4 +1,4 @@
-// TASK-038: the Gmail link in the real app, against a fake Google on 127.0.0.1 (no real Google is reached).
+// TASK-038, TASK-153, TASK-154, TASK-156: the Gmail link, the reader, the Support agent and Approve and send in the real app, against a fake Google on 127.0.0.1 (no real Google is reached).
 // Run: npx electron-vite build && node scripts/verify-gmail.mjs
 // Fresh temp data folder (ROZI_USER_DATA), kept for the 3 starts of one run, then removed; port 9410.
 // Start 1: the owner types the Desktop client, clicks Link Gmail; the fake "browser" opens the fake Google page, which
@@ -65,6 +65,18 @@ const fake = createServer((req, res) => {
     if (u.pathname === '/revoke') {
       g.revoked.push(form.get('token') ?? u.searchParams.get('token'));
       return json(200, {});
+    }
+    // TASK-156: the one send route. Every POST is counted and kept; nothing leaves this PC.
+    if (u.pathname === '/gmail/v1/users/me/messages/send') {
+      const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+      if (!g.accessIssued.includes(tok)) return json(401, { error: { code: 401 } });
+      g.sends = g.sends ?? [];
+      g.sends.push({ method: req.method, body: JSON.parse(body || '{}') });
+      if (g.failNextSend) {
+        g.failNextSend = false;
+        return json(500, { error: { code: 500, message: 'Backend Error' } });
+      }
+      return json(200, { id: `sent-${g.sends.length}`, threadId: JSON.parse(body || '{}').threadId });
     }
     if (u.pathname === '/gmail/v1/users/me/messages' || u.pathname.startsWith('/gmail/v1/users/me/messages/')) {
       const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
@@ -254,6 +266,74 @@ try {
     mailItems[0].title === 'An email needs your answer' &&
     !mailItems[0].summary.includes('refund please') &&
     plainBox === 'none';
+  // TASK-156, Approve and send. A draft for the good mail (a test hook; no AI). Changed text fails, reuse of an
+  // approval fails, and only the exact approved draft reaches the fake Google, once.
+  const NL = String.fromCharCode(10);
+  const CRLF = String.fromCharCode(13, 10);
+  const { replyId: r1 } = await w.evaluate((b) => window.rozi.invoke('test:mail:draft', { mailId: 'good1', subject: 'Re: CV service question', body: b }), ['Hello Ayesha,', 'Yes, the CV service is open this week.', 'Best regards'].join(NL));
+  await w.locator('[data-testid="inbox-item"]', { hasText: 'CV service' }).click();
+  await w.getByTestId('inbox-draft-box').waitFor({ timeout: 10_000 });
+  const listA = await w.evaluate(() => window.rozi.invoke('mail:list', undefined));
+  const shownA = listA.messages.find((m) => m.id === 'good1').reply;
+  const toShown = await w.getByTestId('inbox-draft-to').innerText();
+  // The owner edits the draft: a new draft replaces it.
+  await w.getByTestId('inbox-edit').click();
+  await w.getByTestId('inbox-edit-body').fill(['Hello Ayesha,', 'Yes, the CV service is open this week. Send your old CV when you are ready.', 'Best regards'].join(NL));
+  await w.getByTestId('inbox-edit-save').click();
+  await w.getByText('Made by The owner (edited).').waitFor({ timeout: 10_000 });
+  const listB = await w.evaluate(() => window.rozi.invoke('mail:list', undefined));
+  const shownB = listB.messages.find((m) => m.id === 'good1').reply;
+  const tryOld = await w.evaluate(([id, hash]) => window.rozi.invoke('mail:send', { replyId: id, hash }).then(() => 'sent', (e) => String(e?.message ?? e)), [r1, shownA.send.hash]);
+  const tryStale = await w.evaluate(([id, hash]) => window.rozi.invoke('mail:send', { replyId: id, hash }).then(() => 'sent', (e) => String(e?.message ?? e)), [shownB.id, shownA.send.hash]);
+  const sendsBefore = (g.sends ?? []).length;
+  await w.getByTestId('inbox-send').click();
+  await w.getByTestId('inbox-send-confirm').click();
+  await w.getByText(/^Reply sent on /).waitFor({ timeout: 20_000 });
+  const reuse = await w.evaluate(([id, hash]) => window.rozi.invoke('mail:send', { replyId: id, hash }).then(() => 'sent', (e) => String(e?.message ?? e)), [shownB.id, shownB.send.hash]);
+  const sent = g.sends ?? [];
+  const raw = sent[0] ? Buffer.from(sent[0].body.raw, 'base64url').toString('utf8') : '';
+  const [head = '', b64 = ''] = raw.split(CRLF + CRLF);
+  const sentBody = Buffer.from(b64.split(CRLF).join(''), 'base64').toString('utf8');
+  checks.approveSendsExactDraftOnce =
+    toShown === 'To: buyer@shop.example' &&
+    shownB.id !== r1 &&
+    /no longer open/.test(tryOld) &&
+    /changed after you read it/.test(tryStale) &&
+    sendsBefore === 0 &&
+    sent.length === 1 &&
+    sent[0].method === 'POST' &&
+    sent[0].body.threadId === 't-good1' &&
+    head.includes('To: buyer@shop.example' + CRLF) &&
+    head.includes('Subject: Re: CV service question' + CRLF) &&
+    head.includes('In-Reply-To: <g1@shop.example>') &&
+    sentBody === shownB.body.split(NL).join(CRLF) &&
+    /already sent once|no longer open/.test(reuse);
+  notes.push(`send: old "${tryOld}"; stale "${tryStale}"; reuse "${reuse}"; posts ${sent.length}; head ${JSON.stringify(head)}`);
+  // The draft filter blocks a draft with a phone number and an unknown link: no send button works.
+  await w.evaluate(() => window.rozi.invoke('test:mail:draft', { mailId: 'plain2', subject: 'Re: Sizes', body: 'Call me on 0300 1234567 or see https://evil.example/x' }));
+  await w.getByTestId('inbox-check-now').click();
+  await w.locator('[data-testid="inbox-item"]', { hasText: 'Sizes' }).click();
+  await w.getByTestId('inbox-send-blocked').waitFor({ timeout: 10_000 });
+  const blockedText = await w.getByTestId('inbox-send-blocked').innerText();
+  checks.filterBlocksSend = /a phone number/.test(blockedText) && /a link that is not on the allowed list/.test(blockedText) && (await w.getByTestId('inbox-send').isDisabled()) && (g.sends ?? []).length === 1;
+  notes.push(`blocked: "${blockedText}"`);
+  // Gmail answers a send with an error (500): exactly one POST, no retry, the page says Rozi does not know if it left,
+  // and the draft cannot be sent again.
+  const { replyId: r2 } = await w.evaluate(() => window.rozi.invoke('test:mail:draft', { mailId: 'plain2', subject: 'Re: Sizes', body: 'Hello Bilal, thank you for asking. I will check and write again soon.' }));
+  await w.getByTestId('inbox-check-now').click();
+  await w.locator('[data-testid="inbox-item"]', { hasText: 'Sizes' }).click();
+  await w.locator(`[data-testid="inbox-draft-box"][data-reply="${r2}"]`).waitFor({ timeout: 10_000 });
+  g.failNextSend = true;
+  const posts0 = (g.sends ?? []).length;
+  await w.getByTestId('inbox-send').click();
+  await w.getByTestId('inbox-send-confirm').click();
+  await w.getByTestId('inbox-last-send').waitFor({ timeout: 20_000 });
+  const failText = await w.getByTestId('inbox-last-send').innerText();
+  const listC = await w.evaluate(() => window.rozi.invoke('mail:list', undefined));
+  const shownC = listC.messages.find((m) => m.id === 'plain2').reply;
+  const again = await w.evaluate(([id, hash]) => window.rozi.invoke('mail:send', { replyId: id, hash }).then(() => 'sent', (e) => String(e?.message ?? e)), [r2, shownC.send.hash]);
+  checks.failedSendIsFinal = (g.sends ?? []).length === posts0 + 1 && /does not know if this email left/.test(failText) && (await w.getByTestId('inbox-send').isDisabled()) && /already sent once/.test(again) && (g.sends ?? []).length === posts0 + 1;
+  notes.push(`failed send: "${failText}"; again "${again}"; posts ${(g.sends ?? []).length}`);
   notes.push(`support: problem "${problem}"; elevated "${elevatedText.replace(/\s+/g, ' ')}"; needs-you ${JSON.stringify(mailItems.map((i) => ({ title: i.title, summary: i.summary })))}; plain mail box ${plainBox}`);
   notes.push(`reader: ${items} shown, last run "${lastRun}", filtered ${JSON.stringify(filteredText)}, list "${g.listQuery}", gets ${g.gets}`);
   notes.push(`after restart: linked=${linkedAtStart}, check "${msg2}", refresh grants ${g.grants.refresh}, code grants ${g.grants.code}`);
@@ -298,4 +378,4 @@ const passed = Object.values(checks).filter(Boolean).length;
 for (const [k, v] of Object.entries(checks)) console.log(`${v ? 'PASS' : 'FAIL'} ${k}`);
 for (const n of notes) console.log(`note: ${n}`);
 console.log(`${passed}/${total} checks passed`);
-process.exit(passed === total && total === 11 ? 0 : 1);
+process.exit(passed === total && total === 14 ? 0 : 1);

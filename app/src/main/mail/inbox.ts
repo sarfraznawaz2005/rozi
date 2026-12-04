@@ -7,7 +7,10 @@ import { handle } from "../ipc/register";
 import { gmailLink, registerGmailIpc } from "./gmail";
 import { FILTER_TEXT, type FilterReason } from "./parse";
 import { createMailReader, type ReaderResult } from "./reader";
-import { decideNew, decideNow, setReplyState, supportAgent, supportBusy, supportProblem } from "../support";
+import { createMailLimits } from "./limits";
+import { createSendGate, type SendGate } from "./send";
+import { activity } from "../activity";
+import { decideNew, decideNow, editReply, setReplyState, supportAgent, supportBusy, supportProblem } from "../support";
 
 /**
  * The Email Inbox list (TASK-157) and the scheduled mail reader (TASK-153). The reader runs 15 s after start, every
@@ -28,13 +31,31 @@ let timer: NodeJS.Timeout | null = null;
 
 const shown = (name: string | null | undefined, addr: string) => (name ? `${name} <${addr}>` : addr);
 
-function list(): MailList {
+let gate: SendGate | null = null;
+/** The send gate (TASK-156), wired to the Gmail link, the send limits and the activity log. Logs hold no address or text. */
+function sendGate(): SendGate {
+	const log = (outcome: "ok" | "failed", summary: string) => activity().add({ actor: "owner", kind: "answer", outcome, summary });
+	gate ??= createSendGate({
+		getDb: db,
+		withGmail: (fn) => gmailLink().withGmail((g) => fn(g)),
+		decide: (to) => createMailLimits({ getDb: db, log }).decide(to),
+		allowedLinks: () => (db().prepare("SELECT store_url FROM listings WHERE status = 'live' AND store_url IS NOT NULL").all() as { store_url: string }[]).map((r) => r.store_url),
+		log,
+	});
+	return gate;
+}
+
+async function list(): Promise<MailList> {
 	const d = db();
 	const ok = d.prepare("SELECT id, from_addr, from_name, subject, received_at, text, html FROM mail_messages WHERE status = 'ok' ORDER BY received_at DESC LIMIT ?").all(LIST_MAX) as Record<string, string | null | undefined>[];
 	const bad = d.prepare("SELECT id, from_addr, from_name, subject, received_at, filter_reason, spf, dkim, dmarc FROM mail_messages WHERE status = 'filtered' ORDER BY received_at DESC LIMIT ?").all(LIST_MAX) as Record<string, string | null | undefined>[];
 	const replies = supportAgent().latest(ok.map((r) => String(r.id)));
+	const g = sendGate();
+	const sendInfo = new Map<string, Awaited<ReturnType<SendGate["view"]>>>();
+	for (const rep of replies.values()) if (rep.outcome === "draft") sendInfo.set(rep.id, rep.state === "open" ? await g.view(rep.id) : { view: null, error: null, last: g.last(rep.id) });
 	const messages: MailView[] = ok.map((r) => {
 		const rep = replies.get(String(r.id));
+		const si = rep ? sendInfo.get(rep.id) : undefined;
 		return {
 			id: String(r.id),
 			from: shown(r.from_name, String(r.from_addr)),
@@ -42,7 +63,7 @@ function list(): MailList {
 			receivedAt: String(r.received_at),
 			text: String(r.text),
 			html: r.html ?? null,
-			reply: rep ? { id: rep.id, outcome: rep.outcome, category: rep.category, reasons: rep.reasons, attack: rep.attack, subject: rep.subject, body: rep.body, madeBy: rep.madeBy, state: rep.state, createdAt: rep.createdAt } : null,
+			reply: rep ? { id: rep.id, outcome: rep.outcome, category: rep.category, reasons: rep.reasons, attack: rep.attack, subject: rep.subject, body: rep.body, madeBy: rep.madeBy, state: rep.state, createdAt: rep.createdAt, send: si?.view ? { to: si.view.to, hash: si.view.hash, otherReplyTo: si.view.otherReplyTo, blocked: si.view.blocked } : null, sendError: si?.error ?? null, lastSend: si?.last ?? null } : null,
 		};
 	});
 	const filtered: FilteredMail[] = bad.map((r) => ({
@@ -80,6 +101,8 @@ export function readMailNow(why: string): Promise<ReaderResult> {
 /** Starts the reader. Call once, after the database is open. */
 export function startMailReader(): void {
 	if (timer) return;
+	const lost = sendGate().recover();
+	if (lost) writeLog("mail", "warn", `${lost} reply send(s) did not finish before Rozi stopped; marked failed, not sent again`);
 	// Dev checks only: the check script clicks "Check now" itself. The installed app ignores this.
 	if (!app.isPackaged && process.env.ROZI_TEST_NO_MAIL_TIMER === "1") return;
 	const tick = (why: string) => {
@@ -107,6 +130,18 @@ export function registerMailIpc(): void {
 	});
 	handle(mailChannels.replyState, ({ replyId, state }) => {
 		setReplyState(replyId, state);
+		return list();
+	});
+	handle(mailChannels.edit, async ({ replyId, subject, body }) => {
+		editReply(replyId, subject, body);
+		return list();
+	});
+	handle(mailChannels.send, async ({ replyId, hash }) => {
+		// Gmail must be linked before the approval is stored: else the approval would be used up for nothing.
+		if (!gmailLink().status().linked) throw new Error("Gmail is not linked. Link Gmail on this page, then send.");
+		const g = sendGate();
+		await g.send(g.approve(replyId, hash));
+		setReplyState(replyId, null);
 		return list();
 	});
 	registerGmailIpc();
