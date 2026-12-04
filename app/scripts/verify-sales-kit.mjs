@@ -97,7 +97,8 @@ try {
   await page.getByRole('radio', { name: 'Sales Kit' }).click();
   await page.getByTestId('sales-kit').waitFor();
   const services = await page.getByTestId('kit-card').evaluateAll((els) => els.map((e) => e.getAttribute('data-service')));
-  checks.everyServiceHasKit = services.length === 13 && !services.includes('other') && services.includes('cv') && services.includes('website');
+  // The simple shop website stays hidden until its quick earning gate passes (TASK-089).
+  checks.everyServiceHasKit = services.length === 12 && !services.includes('other') && services.includes('cv') && !services.includes('website');
   checks.newOrderHidden = (await page.getByTestId('order-new').count()) === 0;
   notes.push(`kits: ${services.join(', ')}`);
 

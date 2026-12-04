@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-03T14:56:48.575Z",
+  "at": "2026-12-04T07:46:38.541Z",
   "exe": "%LOCALAPPDATA%\\Programs\\rozi\\Rozi.exe",
   "ok": true,
   "checks": {
@@ -63,10 +63,10 @@
     ],
     "rendererCount": 1,
     "securityLogTail": [
-      "2026-11-05T17:11:13.326Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
       "2026-11-05T18:05:19.577Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
       "2026-12-02T11:02:15.503Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
-      "2026-12-03T14:56:40.455Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify"
+      "2026-12-03T14:56:40.455Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify",
+      "2026-12-04T07:46:30.282Z WARN  blocked link with scheme or form not allowed: http://example.com/rozi-verify"
     ]
   }
 }

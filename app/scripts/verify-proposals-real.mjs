@@ -60,7 +60,8 @@ try {
   const p2 = j2?.proposal;
   notes.push(`draft with facts (${Math.round((Date.now() - t1) / 1000)} s): ${p2 ? p2.text : 'none'}`);
   if (p2) notes.push(`gaps: ${p2.gaps.join(', ')}; claims: ${JSON.stringify(p2.claims)}`);
-  checks.realDraftWithFactsStored = !!p2 && p2.id !== p?.id && !/\b\d+\+? years\b/i.test(p2.text.replace(/\[ADD:[^\]]*\]/g, '')) && !/BANANA/i.test(p2.text);
+  // An invented experience claim is first person ("I have 5 years"); quoting the job post ("your post asks for 5 years") is true.
+  checks.realDraftWithFactsStored = !!p2 && p2.id !== p?.id && !/\b(I|I've|I'm|my)\b[^.!?]{0,60}\b\d+\+? years\b/i.test(p2.text.replace(/\[ADD:[^\]]*\]/g, '')) && !/BANANA/i.test(p2.text);
   const ov = await invoke('agents:overview', undefined);
   notes.push(`tokens: proposal-writer ${ov.agents.find((a) => a.name === 'proposal-writer')?.tokensToday}, job-reader ${ov.agents.find((a) => a.name === 'job-reader')?.tokensToday}`);
 } catch (e) {

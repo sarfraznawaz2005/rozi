@@ -76,13 +76,13 @@ try {
   checks.builderReadsItsSkill = results[0]?.includes('Ground it in the subject') === true;
   checks.builderRefusedOtherSkill = /does not have the skill \\?"copywriting/.test(results[1] ?? '') && /has no file/.test(results[2] ?? '');
 
-  // 2. Creator: its six skills, none of the Builder's or Planner's.
+  // 2. Creator: its eight skills, none of the Builder's or Planner's.
   chats.length = 0;
   script = [text('ok')];
   await run({ ...base, agent: 'creator', system: 'You are the Creator.', prompt: 'Say ok.' });
   const cHeads = skillHeads(systemOf(chats[0]));
   notes.push(`creator: ${cHeads.join(', ')}`);
-  checks.creatorSeesOnlyItsSkills = JSON.stringify(cHeads) === JSON.stringify(['canvas-design', 'copywriting', 'freelance-writing', 'humanizer', 'product-marketing', 'social']);
+  checks.creatorSeesOnlyItsSkills = JSON.stringify(cHeads) === JSON.stringify(['canvas-design', 'copywriting', 'freelance-writing', 'gumroad-listing', 'humanizer', 'pricing', 'product-marketing', 'social']);
 
   // 3. Support (no tools): humanizer in full, no skill_file tool.
   chats.length = 0;
